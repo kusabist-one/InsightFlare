@@ -1,8 +1,10 @@
 name = "insightflare"
 main = "./src/server.ts"
 compatibility_date = "2026-03-01"
-workers_dev = true
+workers_dev = false
+preview_urls = false
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+routes = [{ pattern = "insight.kusabist.one", custom_domain = true }]
 
 [vars]
 SESSION_WINDOW_MINUTES = "30"
@@ -36,12 +38,12 @@ deleted_classes = ["DiagnosticsSampler"]
 [[d1_databases]]
 binding = "DB"
 database_name = "insightflare"
-database_id = "YOUR_D1_ID" # Change this to your own D1 database ID
+database_id = "3128002b-4b35-4768-9284-9271c5c2b841" # Change this to your own D1 database ID
 migrations_dir = "./migrations"
 
 [[kv_namespaces]]
 binding = "SITE_SETTINGS_KV"
-id = "YOUR_KV_ID" # Change this to your own KV namespace ID
+id = "9f8f07d7fe4b41858a618fef8b7a115a" # Change this to your own KV namespace ID
 
 [[analytics_engine_datasets]]
 binding = "REQUEST_ANALYTICS"
