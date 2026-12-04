@@ -1,8 +1,8 @@
-appName: InsightFlare
+appName: Kusabist Insight
 uiGallery:
   searchLabel: Search UI components
   searchPlaceholder: Search components
-  backToApp: Back to InsightFlare
+  backToApp: Back to Kusabist Insight
   noSearchResults: No components match this search.
   toggleNavigation: Toggle gallery navigation
   library: UI Library
@@ -2393,7 +2393,7 @@ notificationCenter:
   detailFields: {}
 notificationEmail:
   common:
-    brand: InsightFlare
+    brand: Kusabist Insight
     date: Date
     coreMetrics: Core metrics
     topPages: Top pages
@@ -2416,8 +2416,8 @@ notificationEmail:
     never: Never
     noPageData: No page data yet.
     noReferrerData: No referrer data yet.
-    footer: This email was sent by the InsightFlare notification system.
-    fallbackSubject: InsightFlare notification
+    footer: This email was sent by the Kusabist Insight notification system.
+    fallbackSubject: Kusabist Insight notification
     trackingHint: Check whether the tracking script is installed correctly or
       whether the site still has traffic.
     severity:
@@ -2426,9 +2426,9 @@ notificationEmail:
       warning: Warning
       critical: Critical
   test:
-    subject: InsightFlare notification test
-    title: InsightFlare notification test
-    summary: This is a test notification from InsightFlare.
+    subject: Kusabist Insight notification test
+    title: Kusabist Insight notification test
+    summary: This is a test notification from Kusabist Insight.
     body:
       This is a test notification from InsightFlare. If email is configured and
       enabled, it also verifies Resend delivery.
@@ -2490,7 +2490,7 @@ runtimeConfigError:
   homeLabel: Retry dashboard
 login:
   title: Sign in
-  subtitle: Use your InsightFlare account.
+  subtitle: Use your Kusabist Insight account.
   username: Username or Email
   password: Password
   signIn: Sign in
@@ -3740,11 +3740,11 @@ onboarding:
   aeDeployDescription: "Recommended: use InsightFlare Deploy to enable Analytics Engine for your instance and configure access automatically."
   aeManual: "Manual setup"
   aeManualDescription: "Set up Analytics Engine manually if you manage your deployment yourself."
-  welcome: "Welcome to InsightFlare. Connect your first website."
+  welcome: "Welcome to Kusabist Insight. Connect your first website."
   firstSite: "Add your first site"
   firstSiteDescription: "Connect a website to understand traffic, visitors and conversions."
   noPermission: "You do not have permission to create sites. Contact a team administrator."
-  explore: "Explore InsightFlare"
+  explore: "Explore Kusabist Insight"
   traffic: "Traffic analytics"
   trafficDescription: "Understand traffic trends and sources."
   realtime: "Real-time analytics"

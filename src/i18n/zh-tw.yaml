@@ -1,8 +1,8 @@
-appName: InsightFlare
+appName: Kusabist Insight
 uiGallery:
   searchLabel: 搜尋 UI 元件
   searchPlaceholder: 搜尋元件
-  backToApp: 返回 InsightFlare
+  backToApp: 返回 Kusabist Insight
   noSearchResults: 沒有符合搜尋條件的元件。
   toggleNavigation: 切換元件庫導航
   library: UI 元件庫
@@ -2324,7 +2324,7 @@ notificationCenter:
   detailFields: {}
 notificationEmail:
   common:
-    brand: InsightFlare
+    brand: Kusabist Insight
     date: 日期
     coreMetrics: 核心指標
     topPages: 熱門頁面
@@ -2347,8 +2347,8 @@ notificationEmail:
     never: 從未收到
     noPageData: 暫無頁面資料。
     noReferrerData: 暫無來源資料。
-    footer: 這封郵件由 InsightFlare 通知系統傳送。
-    fallbackSubject: InsightFlare 通知
+    footer: 這封郵件由 Kusabist Insight 通知系統傳送。
+    fallbackSubject: Kusabist Insight 通知
     trackingHint: 請檢查統計指令碼是否正常安裝，或確認站點是否仍有流量。
     severity:
       info: 資訊
@@ -2356,10 +2356,10 @@ notificationEmail:
       warning: 警告
       critical: 嚴重
   test:
-    subject: InsightFlare 通知測試
-    title: InsightFlare 通知測試
-    summary: 這是一條來自 InsightFlare 的測試通知。
-    body: 這是一條來自 InsightFlare 的測試通知。如果郵件已設定並啟用，它也會驗證 Resend 投遞是否正常。
+    subject: Kusabist Insight 通知測試
+    title: Kusabist Insight 通知測試
+    summary: 這是一條來自 Kusabist Insight 的測試通知。
+    body: 這是一條來自 Kusabist Insight 的測試通知。如果郵件已設定並啟用，它也會驗證 Resend 投遞是否正常。
   report:
     subject: "{site} {periodLabel}造訪報告"
     title: "{site} {periodLabel}造訪報告"
@@ -2409,7 +2409,7 @@ runtimeConfigError:
   homeLabel: 重試控制台
 login:
   title: 登入
-  subtitle: 使用 InsightFlare 帳號登入。
+  subtitle: 使用 Kusabist Insight 帳號登入。
   username: 使用者名稱或電子郵件
   password: 密碼
   signIn: 登入
@@ -3615,11 +3615,11 @@ onboarding:
   aeDeployDescription: "建議使用 InsightFlare Deploy 為目前執行個體一鍵啟用 Analytics Engine 並設定存取權限。"
   aeManual: "手動設定"
   aeManualDescription: "如果自行管理部署，也可以手動啟用並設定 Analytics Engine。"
-  welcome: "歡迎使用 InsightFlare，連接你的第一個網站。"
+  welcome: "歡迎使用 Kusabist Insight，連接你的第一個網站。"
   firstSite: "新增你的第一個站點"
   firstSiteDescription: "連接網站，瞭解訪問趨勢、訪客與轉換行為。"
   noPermission: "你沒有建立站點的權限，請聯絡團隊管理員。"
-  explore: "探索 InsightFlare"
+  explore: "探索 Kusabist Insight"
   traffic: "流量分析"
   trafficDescription: "瞭解訪問趨勢與流量來源。"
   realtime: "即時分析"

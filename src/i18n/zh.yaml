@@ -1,8 +1,8 @@
-appName: InsightFlare
+appName: Kusabist Insight
 uiGallery:
   searchLabel: 搜索 UI 组件
   searchPlaceholder: 搜索组件
-  backToApp: 返回 InsightFlare
+  backToApp: 返回 Kusabist Insight
   noSearchResults: 没有符合搜索条件的组件。
   toggleNavigation: 切换组件库导航
   library: UI 组件库
@@ -2321,7 +2321,7 @@ notificationCenter:
   detailFields: {}
 notificationEmail:
   common:
-    brand: InsightFlare
+    brand: Kusabist Insight
     date: 日期
     coreMetrics: 核心指标
     topPages: 热门页面
@@ -2344,8 +2344,8 @@ notificationEmail:
     never: 从未收到
     noPageData: 暂无页面数据。
     noReferrerData: 暂无来源数据。
-    footer: 这封邮件由 InsightFlare 通知系统发送。
-    fallbackSubject: InsightFlare 通知
+    footer: 这封邮件由 Kusabist Insight 通知系统发送。
+    fallbackSubject: Kusabist Insight 通知
     trackingHint: 请检查统计脚本是否正常安装，或确认站点是否仍有流量。
     severity:
       info: 信息
@@ -2353,10 +2353,10 @@ notificationEmail:
       warning: 警告
       critical: 严重
   test:
-    subject: InsightFlare 通知测试
-    title: InsightFlare 通知测试
-    summary: 这是一条来自 InsightFlare 的测试通知。
-    body: 这是一条来自 InsightFlare 的测试通知。如果邮件已配置并启用，它也会验证 Resend 投递是否正常。
+    subject: Kusabist Insight 通知测试
+    title: Kusabist Insight 通知测试
+    summary: 这是一条来自 Kusabist Insight 的测试通知。
+    body: 这是一条来自 Kusabist Insight 的测试通知。如果邮件已配置并启用，它也会验证 Resend 投递是否正常。
   report:
     subject: "{site} {periodLabel}访问报告"
     title: "{site} {periodLabel}访问报告"
@@ -2406,7 +2406,7 @@ runtimeConfigError:
   homeLabel: 重试控制台
 login:
   title: 登录
-  subtitle: 使用 InsightFlare 账号登录。
+  subtitle: 使用 Kusabist Insight 账号登录。
   username: 用户名或邮箱
   password: 密码
   signIn: 登录
@@ -3612,11 +3612,11 @@ onboarding:
   aeDeployDescription: "推荐使用 InsightFlare Deploy 为当前实例一键启用 Analytics Engine 并配置访问权限。"
   aeManual: "手动配置"
   aeManualDescription: "如果自行管理部署，也可以手动启用并配置 Analytics Engine。"
-  welcome: "欢迎使用 InsightFlare，连接你的第一个网站。"
+  welcome: "欢迎使用 Kusabist Insight，连接你的第一个网站。"
   firstSite: "添加你的第一个站点"
   firstSiteDescription: "连接网站，了解访问趋势、访客与转化行为。"
   noPermission: "你没有创建站点的权限，请联系团队管理员。"
-  explore: "探索 InsightFlare"
+  explore: "探索 Kusabist Insight"
   traffic: "流量分析"
   trafficDescription: "了解访问趋势与流量来源。"
   realtime: "实时分析"

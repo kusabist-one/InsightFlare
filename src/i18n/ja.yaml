@@ -1,8 +1,8 @@
-appName: InsightFlare
+appName: Kusabist Insight
 uiGallery:
   searchLabel: UI コンポーネントを検索
   searchPlaceholder: コンポーネントを検索
-  backToApp: InsightFlare に戻る
+  backToApp: Kusabist Insight に戻る
   noSearchResults: 検索に一致するコンポーネントはありません。
   toggleNavigation: ライブラリナビゲーションを切り替え
   library: UI ライブラリ
@@ -2330,7 +2330,7 @@ notificationCenter:
   detailFields: {}
 notificationEmail:
   common:
-    brand: InsightFlare
+    brand: Kusabist Insight
     date: 日付
     coreMetrics: 主要指標
     topPages: 上位ページ
@@ -2353,8 +2353,8 @@ notificationEmail:
     never: 未受信
     noPageData: ページデータはありません。
     noReferrerData: 参照元データはありません。
-    footer: このメールは InsightFlare の通知システムから送信されました。
-    fallbackSubject: InsightFlare 通知
+    footer: このメールは Kusabist Insight の通知システムから送信されました。
+    fallbackSubject: Kusabist Insight 通知
     trackingHint: トラッキングスクリプトが正しく設置されているか、またはサイトに引き続きトラフィックがあるかを確認してください。
     severity:
       info: 情報
@@ -2362,10 +2362,10 @@ notificationEmail:
       warning: 警告
       critical: 重大
   test:
-    subject: InsightFlare 通知テスト
-    title: InsightFlare 通知テスト
-    summary: これは InsightFlare からのテスト通知です。
-    body: これは InsightFlare からのテスト通知です。メールが設定され有効になっている場合、このメッセージは Resend の配信も確認します。
+    subject: Kusabist Insight 通知テスト
+    title: Kusabist Insight 通知テスト
+    summary: これは Kusabist Insight からのテスト通知です。
+    body: これは Kusabist Insight からのテスト通知です。メールが設定され有効になっている場合、このメッセージは Resend の配信も確認します。
   report:
     subject: "{site} の{periodLabel}トラフィックレポート"
     title: "{site} の{periodLabel}トラフィックレポート"
@@ -2417,7 +2417,7 @@ runtimeConfigError:
   homeLabel: ダッシュボードを再試行
 login:
   title: サインイン
-  subtitle: InsightFlare アカウントを使用します。
+  subtitle: Kusabist Insight アカウントを使用します。
   username: ユーザー名またはメール
   password: パスワード
   signIn: サインイン
@@ -3628,11 +3628,11 @@ onboarding:
   aeDeployDescription: "InsightFlare Deploy を使用して、インスタンスの Analytics Engine を有効化し、アクセス権限を設定することをおすすめします。"
   aeManual: "手動設定"
   aeManualDescription: "自分でデプロイを管理する場合は、手動で Analytics Engine を有効化して設定できます。"
-  welcome: "InsightFlare へようこそ。最初のサイトを接続しましょう。"
+  welcome: "Kusabist Insight へようこそ。最初のサイトを接続しましょう。"
   firstSite: "最初のサイトを追加"
   firstSiteDescription: "サイトを接続し、アクセス傾向、訪問者、コンバージョンを把握します。"
   noPermission: "サイトを作成する権限がありません。チーム管理者にお問い合わせください。"
-  explore: "InsightFlare を探索"
+  explore: "Kusabist Insight を探索"
   traffic: "トラフィック分析"
   trafficDescription: "アクセス傾向と流入元を把握します。"
   realtime: "リアルタイム分析"

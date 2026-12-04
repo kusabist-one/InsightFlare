@@ -1,4 +1,4 @@
-export const APP_NAME = "InsightFlare";
+export const APP_NAME = "Kusabist Insight";
 export const APP_WEBSITE_URL = "https://insightflare.net/";
 export const SESSION_COOKIE = "if_session";
 export const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 30;
