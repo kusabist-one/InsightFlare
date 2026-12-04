@@ -84,3 +84,57 @@
     transform: translateY(28px);
   }
 }
+
+/*
+ * Kusabist brand palette. Overrides the upstream green with the blues of the
+ * Kusabist logo gradient (#8a8ef6 → #4aacf3 → #37c9bf), keeping each token at
+ * the lightness of the value it replaces so contrast is unchanged. Semantic
+ * colors (success, warning, danger) and the comparison series stay upstream's.
+ * :root and .dark must list the same tokens: both blocks have equal
+ * specificity, so the later one wins.
+ */
+:root {
+  --primary: oklch(0.6 0.15 244);
+  --primary-foreground: oklch(0.98 0.02 244);
+  --sidebar-primary: oklch(0.6 0.15 244);
+  --sidebar-primary-foreground: oklch(0.98 0.02 244);
+  --chart-1: #79e3da;
+  --chart-2: #35c8e7;
+  --chart-3: #43a6ee;
+  --chart-4: #4c7dd9;
+  --chart-5: #5855be;
+  --brand-base: oklch(0.6 0.15 244);
+  --brand-text: #01659e;
+  --brand-solid: #036eac;
+  --brand-on-solid: #f3faff;
+  --brand-hover: #01659e;
+  --brand-pressed: #015a8d;
+  --brand-soft: #f3faff;
+  --brand-selected: #e0f1ff;
+  --brand-border: #c2e3ff;
+  --syntax-keyword: #01659e;
+  --data-pulse-positive: oklch(0.6 0.15 244);
+}
+
+.dark {
+  --primary: #4aacf3;
+  --primary-foreground: oklch(0.26 0.05 251);
+  --sidebar-primary: #70bffe;
+  --sidebar-primary-foreground: oklch(0.26 0.05 251);
+  --chart-1: #79e3da;
+  --chart-2: #35c8e7;
+  --chart-3: #43a6ee;
+  --chart-4: #4c7dd9;
+  --chart-5: #5855be;
+  --brand-base: oklch(0.6 0.15 244);
+  --brand-text: #70bffe;
+  --brand-solid: #4aacf3;
+  --brand-on-solid: #091c2f;
+  --brand-hover: #70bffe;
+  --brand-pressed: #3a9ade;
+  --brand-soft: #132432;
+  --brand-selected: #17354c;
+  --brand-border: #2d6188;
+  --syntax-keyword: #70bffe;
+  --data-pulse-positive: oklch(0.72 0.138 244);
+}
