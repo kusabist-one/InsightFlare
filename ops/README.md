@@ -23,12 +23,12 @@
 
 - `main`：上流の `main` と同じ内容です。ここには何もコミットしません。
 - `addons`：本体と履歴を共有しないブランチです。運用のスクリプトと、本体の API を使う追加の Worker を置きます。`main` や `production` とはマージしません。
-- `production`：デプロイしている内容です。上流との差は、次の5つのコミットです。
+- `production`：デプロイしている内容です。上流との差は、次の5つの変更です。
   - 設定：`wrangler.toml`（D1 と KV の ID、ドメイン、上流への診断の送信を止める変数）
   - 名前：「Kusabist Insight」への変更（`src/lib/constants.ts`、`public/site.webmanifest`、`src/i18n/*.yaml`）
   - 配色：`src/app/globals.css` の末尾に足した上書きのブロック（ロゴのグラデーションの青）
   - アイコン：`public/` のファビコンとアプリのアイコン（Kusabist のロゴマーク）
-  - 上流からの切り離し：ヘルプ、フィードバック、エラー報告、security.txt のリンク先を Kusabist に変え、上流の資料、デモ、デプロイのサービスへのリンクを外し、「バージョン更新」と「パフォーマンスレポート」の画面を隠し、通知メールの文面の名前を変え、`README.md` を書き換えたもの
+  - 上流からの切り離し：ヘルプ、フィードバック、エラー報告、security.txt のリンク先を Kusabist に変え、上流の資料、デモ、デプロイのサービスへのリンクを外し、「バージョン更新」と「問題の自動フィードバック」（もとの「パフォーマンスレポート」）の画面を隠し、通知メールの文面の名前を変え、`README.md` を書き換えたもの
 
 これ以外に、ソースコードは変えません。挙動を変えたいときは、ダッシュボードの設定か、計測する側のサイトで対応します。
 
@@ -50,7 +50,7 @@
 grep -rnE "insightflare\.net|RavelloH/InsightFlare" src --include="*.ts" --include="*.tsx" | grep -v "i18n/generated\|\.test\.\|__tests__\|/demo/\|e2e"
 ```
 
-- 上流は、2026年12月の変更（#219）で「パフォーマンスレポート」を「自動の不具合報告」（automatic issue feedback）に改名しました。送信は、`wrangler.toml` の `DISABLE_PERFORMANCE_REPORTING` で引き続き止まります。ただし、この変更を取り込むと、システム設定に新しい名前の欄（`AutomaticIssueFeedbackSettingsClient`）が出てきます。`src/routes/$locale.app.manage.system-settings.tsx` から、その欄を外します。
+- 上流は、2026年12月の変更（#219）で「パフォーマンスレポート」を「問題の自動フィードバック」（automatic issue feedback）に改名しました。送信は、`wrangler.toml` の `DISABLE_AUTOMATIC_ISSUE_FEEDBACK` と、古い名前の `DISABLE_PERFORMANCE_REPORTING` の両方で止めています。システム設定の欄（`AutomaticIssueFeedbackSettingsClient`）は、`src/routes/$locale.app.manage.system-settings.tsx` から外してあります。取り込みでこの欄が戻ったら、また外します。
 
 配色を変えるときは、`:root` と `.dark` の2つのブロックに同じ変数を並べます。
 
@@ -122,7 +122,7 @@ cd insight-addons/weekly-report
 
 ダッシュボードの「システム設定」で、次のようにしています。
 
-- パフォーマンスレポート（上流への診断の送信）：オフ。`wrangler.toml` の `DISABLE_PERFORMANCE_REPORTING` でも止めてあり、画面からは戻せません
+- 問題の自動フィードバック（上流への診断の送信）：オフ。`wrangler.toml` の `DISABLE_AUTOMATIC_ISSUE_FEEDBACK` で止めてあり、画面からは戻せません
 - ログインの Turnstile：オン（ウィジェット「insightflare ログイン」）
 
 ## 計測のきまり
