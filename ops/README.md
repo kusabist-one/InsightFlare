@@ -104,14 +104,6 @@ insight-addons/ops/deploy-addon.sh weekly-report
 
 フォルダの `wrangler.toml` をデプロイし、必要なシークレットがあるかと、動作確認の URL が 200 を返すかを確かめます。確かめる内容は、`wrangler.toml` の中の `# ops:secrets = …` と `# ops:health = …` の行に書きます。新しいアドオンを足すときは、フォルダを作り、この2行を入れます。
 
-### 自動のデプロイ
-
-`addons` ブランチに push すると、GitHub Actions（`.github/workflows/deploy-addons.yml`）が、変更のあったアドオンだけを同じ `deploy-addon.sh` でデプロイします。`ops/`、`.md`、`.github/` だけの変更では動きません。Actions の画面から「Run workflow」で、フォルダを指定して手動でも実行できます。
-
-リポジトリのシークレットに、`CLOUDFLARE_API_TOKEN`（テンプレート「Edit Cloudflare Workers」で発行）と `CLOUDFLARE_ACCOUNT_ID` が必要です。Worker のシークレット（`INSIGHT_API_KEY` など）は Cloudflare の側にあり、Actions は触りません。
-
-本体（`production`）は、自動ではデプロイしません。D1 のマイグレーションが走るので、復元ポイントを記録する `deploy.sh` を手で実行します。
-
 wrangler は、本体の `node_modules` にあるものを使います。アドオンのフォルダの中では、`../ops/wrangler.sh` で呼べます。
 
 ```bash
