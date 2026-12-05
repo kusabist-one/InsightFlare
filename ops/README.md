@@ -50,6 +50,8 @@
 grep -rnE "insightflare\.net|RavelloH/InsightFlare" src --include="*.ts" --include="*.tsx" | grep -v "i18n/generated\|\.test\.\|__tests__\|/demo/\|e2e"
 ```
 
+- 上流は、2026年12月の変更（#219）で「パフォーマンスレポート」を「自動の不具合報告」（automatic issue feedback）に改名しました。送信は、`wrangler.toml` の `DISABLE_PERFORMANCE_REPORTING` で引き続き止まります。ただし、この変更を取り込むと、システム設定に新しい名前の欄（`AutomaticIssueFeedbackSettingsClient`）が出てきます。`src/routes/$locale.app.manage.system-settings.tsx` から、その欄を外します。
+
 配色を変えるときは、`:root` と `.dark` の2つのブロックに同じ変数を並べます。
 
 ## 更新する
