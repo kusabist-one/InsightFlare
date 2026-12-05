@@ -8,7 +8,9 @@
  *
  * Bindings: AI (Workers AI), REPORTS (KV)
  * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL
- * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN
+ * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN,
+ *   WEBHOOK_URL (optional; several URLs separated by commas or line breaks),
+ *   WEBHOOK_SECRET (optional; signs the generic JSON format)
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -29,7 +31,8 @@ export default {
     if (request.method === "POST" && url.pathname === "/run") {
       const sample = url.searchParams.get("sample") === "1";
       const model = url.searchParams.get("model") || env.AI_MODEL;
-      return json(await (sample ? runSample(env, model) : runAll(env, new Date())));
+      const notifySample = url.searchParams.get("notify") === "1";
+      return json(await (sample ? runSample(env, model, notifySample) : runAll(env, new Date())));
     }
     if (request.method === "GET" && url.pathname === "/api/reports") {
       return json(await latestReports(env));
@@ -309,15 +312,17 @@ async function runAll(env, now) {
     try {
       const facts = buildFacts(site, ranges, await collect(env, site, ranges));
       const ai = await comment(env, facts);
-      await saveReport(env, site.id, ranges.weekStart, {
+      const report = {
         siteId: site.id,
         generatedAt: now.toISOString(),
         model: env.AI_MODEL,
         facts,
         comment: ai.text,
         commentNote: ai.note,
-      });
-      results.push({ site: site.name, ok: true, comment: Boolean(ai.text), note: ai.note });
+      };
+      await saveReport(env, site.id, ranges.weekStart, report);
+      const webhooks = await notify(env, report);
+      results.push({ site: site.name, ok: true, comment: Boolean(ai.text), note: ai.note, webhooks });
     } catch (error) {
       results.push({ site: site.name, ok: false, error: String(error?.message || error).slice(0, 300) });
     }
@@ -326,7 +331,7 @@ async function runAll(env, now) {
 }
 
 /** Self-test with made-up numbers: exercises Workers AI, the number check and the page, not the API. */
-async function runSample(env, model) {
+async function runSample(env, model, sendWebhook = false) {
   const ranges = weekRanges(new Date(), Number(env.TIME_ZONE_OFFSET_HOURS || 9));
   const site = { id: "sample", name: "サンプル（架空の数字）", domain: "example.com" };
   const facts = buildFacts(site, ranges, {
@@ -341,12 +346,86 @@ async function runSample(env, model) {
     events_prev: { cards: { event: { name: [{ label: "cta_click", sessions: 41 }, { label: "contact_submit", sessions: 4 }] } } },
   });
   const ai = await comment(env, facts, model);
-  await env.REPORTS.put(
-    "latest:sample",
-    JSON.stringify({ siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note }),
-    { expirationTtl: DAY_MS / 1000 },
-  );
-  return { ok: true, sample: true, model, comment: ai.text, note: ai.note };
+  const report = { siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note };
+  await env.REPORTS.put("latest:sample", JSON.stringify(report), { expirationTtl: DAY_MS / 1000 });
+  const webhooks = sendWebhook ? await notify(env, report) : undefined;
+  return { ok: true, sample: true, model, comment: ai.text, note: ai.note, webhooks };
+}
+
+// ── Webhook ──────────────────────────────────────────────────────────────
+
+const signed = (p) => (p === null || p === undefined ? "前週なし" : `${p > 0 ? "+" : ""}${p}%`);
+
+/** The report as a short message. `bold` wraps the title in the receiver's markup. */
+export function reportText(report, bold = (s) => s) {
+  const f = report.facts;
+  const t = f.totals;
+  const n = (v) => Number(v || 0).toLocaleString("ja-JP");
+  const lines = [
+    bold(`週次レポート：${f.site.name}（${f.site.domain}）`),
+    `${f.period}（前の週との比較）`,
+    `訪問者 ${n(t.visitors.current)}（${signed(t.visitors.changePercent)}） / セッション ${n(t.sessions.current)}（${signed(t.sessions.changePercent)}） / 表示回数 ${n(t.views.current)}（${signed(t.views.changePercent)}）`,
+    `直帰率 ${t.bounceRatePercent.current}%（前週 ${t.bounceRatePercent.previous}%） / 平均滞在 ${n(t.avgDurationSeconds.current)}秒（前週 ${n(t.avgDurationSeconds.previous)}秒）`,
+  ];
+  if (report.comment) {
+    lines.push("");
+    for (const line of report.comment.split("\n")) {
+      const body = line.replace(/^\s*[-・*]\s*/, "").trim();
+      if (body) lines.push(`・${body}`);
+    }
+    lines.push("（所見は AI が書きました。数字は集計した値です。）");
+  }
+  return lines.join("\n");
+}
+
+/** Slack and Discord get their own message shape; anything else gets the whole report as JSON. */
+export function webhookPayload(target, report) {
+  let host = "";
+  try {
+    host = new URL(target).hostname;
+  } catch {
+    return null;
+  }
+  if (host === "hooks.slack.com") {
+    return { kind: "slack", body: { text: reportText(report, (s) => `*${s}*`) } };
+  }
+  if (host === "discord.com" || host === "discordapp.com") {
+    return { kind: "discord", body: { content: reportText(report, (s) => `**${s}**`).slice(0, 2000) } };
+  }
+  return { kind: "json", body: { type: "weekly_report", text: reportText(report), report } };
+}
+
+async function hmacHex(secret, message) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Sends the report to every WEBHOOK_URL. A failed delivery is reported, never thrown: the report is already saved. */
+export async function notify(env, report) {
+  const targets = String(env.WEBHOOK_URL || "").split(/[\s,]+/).filter(Boolean);
+  const results = [];
+  for (const target of targets) {
+    const payload = webhookPayload(target, report);
+    if (!payload) {
+      results.push({ ok: false, error: "WEBHOOK_URL に URL として読めない値があります。" });
+      continue;
+    }
+    try {
+      const body = JSON.stringify(payload.body);
+      const headers = { "content-type": "application/json; charset=utf-8", "user-agent": "insight-weekly-report" };
+      if (payload.kind === "json" && env.WEBHOOK_SECRET) {
+        headers["x-insight-signature"] = `sha256=${await hmacHex(env.WEBHOOK_SECRET, body)}`;
+      }
+      const response = await fetch(target, { method: "POST", headers, body, signal: AbortSignal.timeout(10000) });
+      // The URL itself is a credential, so only the kind and the status are reported.
+      results.push({ kind: payload.kind, ok: response.ok, status: response.status });
+    } catch (error) {
+      results.push({ kind: payload.kind, ok: false, error: String(error?.name || "error") });
+    }
+  }
+  return results;
 }
 
 async function latestReports(env) {
