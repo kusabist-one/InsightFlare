@@ -18,6 +18,7 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 | 名前 | 内容 |
 | --- | --- |
 | `INSIGHT_API_KEY` | Kusabist Insight の API キー。スコープは `analytics:read` と `site:read` |
+| `INSIGHT_API_KEY_<名前>` | 任意。2つめ以降のチームの API キー。下の「複数のチーム」を見てください |
 | `VIEW_TOKEN` | レポートを見るための合言葉。`.prod.vars`（git には入れない）に控えがあります |
 | `WEBHOOK_URL` | 任意。レポートの送り先。カンマか改行で区切ると、複数に送れます |
 | `WEBHOOK_SECRET` | 任意。下の「そのほか」の形式に署名を付けるための値 |
@@ -26,6 +27,20 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 cd weekly-report
 ../ops/wrangler.sh secret put INSIGHT_API_KEY
 ```
+
+## 複数のチーム
+
+API キーは、発行したチームのサイトしか読めません。別のチームのサイトもレポートに入れるときは、そのチームで API キーを発行し、`INSIGHT_API_KEY_` で始まる名前のシークレットとして足します。名前のうしろは、区別のための自由な名前です（英大文字、数字、`_`）。
+
+```sh
+../ops/wrangler.sh secret put INSIGHT_API_KEY_CLIENT_A      # 足す
+../ops/wrangler.sh secret delete INSIGHT_API_KEY_CLIENT_A   # やめる
+```
+
+- デプロイのやり直しは要りません。次の集計から使われます。
+- `POST /run` の応答では、どのキーで読んだかが `key` に出ます（`default` か、名前のうしろの部分）。キーの中身は出ません。
+- 1本のキーが失効していても、ほかのキーのサイトは集計されます。失敗は応答の `sites` に出ます。
+- 同じサイトが複数のキーで見える場合、集計するのは1回です。
 
 ## Webhook
 

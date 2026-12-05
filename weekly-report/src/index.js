@@ -9,6 +9,7 @@
  * Bindings: AI (Workers AI), REPORTS (KV)
  * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL
  * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN,
+ *   INSIGHT_API_KEY_<NAME> (optional; one more key per extra team),
  *   WEBHOOK_URL (optional; several URLs separated by commas or line breaks),
  *   WEBHOOK_SECRET (optional; signs the generic JSON format)
  */
@@ -102,11 +103,31 @@ function iso(ms) {
 
 // ── Kusabist Insight API ─────────────────────────────────────────────────
 
-async function api(env, method, path, body) {
+/**
+ * A key reads one team's sites, so each further team needs its own key. Every
+ * secret named INSIGHT_API_KEY or INSIGHT_API_KEY_<NAME> is used; the label is
+ * the name's suffix and is the only part of a key that is ever reported.
+ */
+export function apiKeys(env) {
+  const keys = [];
+  const seen = new Set();
+  for (const name of Object.keys(env).sort()) {
+    const match = /^INSIGHT_API_KEY(?:_(.+))?$/.exec(name);
+    if (!match || typeof env[name] !== "string") continue;
+    for (const key of env[name].split(/[\s,]+/).filter(Boolean)) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keys.push({ label: match[1] || "default", key });
+    }
+  }
+  return keys;
+}
+
+async function api(env, key, method, path, body) {
   const response = await fetch(`${env.INSIGHT_BASE_URL}${path}`, {
     method,
     headers: {
-      authorization: `Bearer ${env.INSIGHT_API_KEY}`,
+      authorization: `Bearer ${key}`,
       ...(body ? { "content-type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -119,7 +140,7 @@ async function api(env, method, path, body) {
 }
 
 /** One batch request per site keeps the run well inside the subrequest limit. */
-async function collect(env, site, ranges) {
+async function collect(env, key, site, ranges) {
   const base = `/api/v1/sites/${encodeURIComponent(site.id)}/analytics`;
   const range = (r) => ({ kind: "absolute", from: r.from, to: r.to });
   const both = (id, path, extra) => [
@@ -144,7 +165,7 @@ async function collect(env, site, ranges) {
       },
     },
   ];
-  const result = await api(env, "POST", "/api/v1/batch", { requests, deadlineMs: 25000 });
+  const result = await api(env, key, "POST", "/api/v1/batch", { requests, deadlineMs: 25000 });
   const byId = {};
   for (const item of result.data.responses) {
     if (item.status !== 200) {
@@ -306,15 +327,29 @@ async function saveReport(env, siteId, weekStart, report) {
 }
 
 async function runAll(env, now) {
-  if (!env.INSIGHT_API_KEY) {
+  const keys = apiKeys(env);
+  if (keys.length === 0) {
     return { ok: false, error: "INSIGHT_API_KEY is not set (wrangler secret put INSIGHT_API_KEY)" };
   }
   const ranges = weekRanges(now, Number(env.TIME_ZONE_OFFSET_HOURS || 9));
-  const sites = (await api(env, "GET", "/api/v1/sites")).data.items;
+  // One key failing (revoked, expired) must not stop the other teams' reports.
+  const sites = [];
   const results = [];
-  for (const site of sites) {
+  const seen = new Set();
+  for (const { label, key } of keys) {
     try {
-      const facts = buildFacts(site, ranges, await collect(env, site, ranges));
+      for (const site of (await api(env, key, "GET", "/api/v1/sites")).data.items) {
+        if (seen.has(site.id)) continue;
+        seen.add(site.id);
+        sites.push({ site, key, label });
+      }
+    } catch (error) {
+      results.push({ key: label, ok: false, error: String(error?.message || error).slice(0, 300) });
+    }
+  }
+  for (const { site, key, label } of sites) {
+    try {
+      const facts = buildFacts(site, ranges, await collect(env, key, site, ranges));
       const ai = await comment(env, facts);
       const report = {
         siteId: site.id,
@@ -326,9 +361,9 @@ async function runAll(env, now) {
       };
       await saveReport(env, site.id, ranges.weekStart, report);
       const webhooks = await notify(env, report);
-      results.push({ site: site.name, ok: true, comment: Boolean(ai.text), note: ai.note, webhooks });
+      results.push({ site: site.name, key: label, ok: true, comment: Boolean(ai.text), note: ai.note, webhooks });
     } catch (error) {
-      results.push({ site: site.name, ok: false, error: String(error?.message || error).slice(0, 300) });
+      results.push({ site: site.name, key: label, ok: false, error: String(error?.message || error).slice(0, 300) });
     }
   }
   return { ok: results.every((r) => r.ok), period: ranges.label, sites: results };
