@@ -191,11 +191,11 @@ open)
   open "$WORKER_URL/?token=$(view_token)"
   ;;
 help | -h | --help)
-  sed -n '2,15p' "$DIR/report.sh" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$DIR/report.sh" | sed 's/^# \{0,1\}//'
   ;;
 *)
   echo "知らないコマンドです: $cmd" >&2
-  sed -n '3,15p' "$DIR/report.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,14p' "$DIR/report.sh" | sed 's/^# \{0,1\}//' >&2
   exit 1
   ;;
 esac
