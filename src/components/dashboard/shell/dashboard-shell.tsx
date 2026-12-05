@@ -33,8 +33,6 @@ import {
   RiArrowLeftLine,
   RiArrowRightLine,
   RiArrowRightUpLine,
-  RiBookOpenLine,
-  RiCodeSSlashLine,
   RiDashboardLine,
   RiFeedbackLine,
   RiGithubLine,
@@ -300,23 +298,13 @@ export function DashboardShell({
   const workspace = messages.workspace;
   const helpLinks = [
     {
-      label: workspace.documentation,
-      href: "https://insightflare.net/docs",
-      Icon: RiBookOpenLine,
-    },
-    {
-      label: workspace.apiReference,
-      href: "https://insightflare.net/docs/api",
-      Icon: RiCodeSSlashLine,
-    },
-    {
       label: workspace.github,
-      href: "https://github.com/RavelloH/InsightFlare",
+      href: "https://github.com/kusabist-one/InsightFlare",
       Icon: RiGithubLine,
     },
     {
       label: workspace.feedback,
-      href: "https://github.com/RavelloH/InsightFlare/issues/new/choose",
+      href: "https://github.com/kusabist-one/InsightFlare/issues/new/choose",
       Icon: RiFeedbackLine,
     },
   ];

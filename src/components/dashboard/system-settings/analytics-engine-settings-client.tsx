@@ -34,7 +34,6 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
-  AnalyticsEngineDeployAction,
   analyticsEngineGuideLinks,
   AnalyticsEngineManualSetup,
 } from "@/components/dashboard/common/analytics-engine-setup-actions";
@@ -135,7 +134,7 @@ export function analyticsEngineSettingsQueryOptions(
   );
 }
 export function AnalyticsEngineSettingsClient({
-  locale,
+  locale: _locale,
   messages,
   initialData = null,
   userId = "",
@@ -302,12 +301,6 @@ export function AnalyticsEngineSettingsClient({
               </div>
             ) : (
               <div className="space-y-4">
-                {needsSetup && (
-                  <AnalyticsEngineDeployAction
-                    locale={locale}
-                    messages={messages}
-                  />
-                )}
                 <AnalyticsEngineManualSetup
                   key={needsSetup ? "unconfigured" : "configured"}
                   messages={messages}

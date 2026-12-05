@@ -108,7 +108,6 @@ export function buildManagementSections(
   const keys: readonly ManagementSectionKey[] = [
     "manage-users",
     "manage-teams",
-    "version-updates",
     "scheduled-tasks",
     "request-observation",
     "system-performance",

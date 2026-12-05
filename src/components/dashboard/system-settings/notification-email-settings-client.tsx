@@ -78,7 +78,7 @@ function defaultConfig(): PublicNotificationEmailConfig {
   return {
     enabled: false,
     provider: "resend",
-    fromName: "InsightFlare",
+    fromName: "Kusabist Insight",
     fromEmail: "",
     replyTo: "",
     resend: {

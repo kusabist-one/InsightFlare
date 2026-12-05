@@ -8,7 +8,7 @@ uiGallery:
   library: UI Library
   componentsCount: "{count} components"
   statesCount: "{count} states"
-  designSystem: InsightFlare design system
+  designSystem: Kusabist Insight design system
   pageTitle: UI Components
   catalogSummary: "{components} components · {states} prop values"
   categories:
@@ -2430,7 +2430,7 @@ notificationEmail:
     title: Kusabist Insight notification test
     summary: This is a test notification from Kusabist Insight.
     body:
-      This is a test notification from InsightFlare. If email is configured and
+      This is a test notification from Kusabist Insight. If email is configured and
       enabled, it also verifies Resend delivery.
   report:
     subject: "{site} {periodLabel} traffic report"
@@ -2471,7 +2471,7 @@ notificationEmail:
 runtimeConfigError:
   title: Runtime configuration required
   eyebrow: Deployment paused
-  heading: InsightFlare needs one runtime secret before the dashboard can load.
+  heading: Kusabist Insight needs one runtime secret before the dashboard can load.
   description:
     The app has started, but the current runtime environment could not
     read the required root secret, so dashboard access is temporarily blocked.
@@ -2546,7 +2546,7 @@ errorPage:
   notFoundDescription: The address may be incorrect, or the page may have moved.
   errorEyebrow: Application error
   errorTitle: Something went wrong
-  errorDescription: InsightFlare couldn't complete this request. The diagnostic
+  errorDescription: Kusabist Insight couldn't complete this request. The diagnostic
     details below can help us investigate.
   statusLabel: Status
   reasonLabel: Reason
@@ -3390,7 +3390,7 @@ systemSettings:
     saveFailed: "Could not save setting"
     loadFailed: "Could not read setting"
   title: System Settings
-  subtitle: Manage instance-wide configuration for this InsightFlare deployment.
+  subtitle: Manage instance-wide configuration for this Kusabist Insight deployment.
   guide: Guide
   analyticsEngineTitle: Analytics Engine
   analyticsEngineDescription: Configure the Cloudflare credentials used to read
@@ -3410,11 +3410,11 @@ systemSettings:
   analyticsEngineDisabledDescription: This deployment automatically disabled the
     Analytics Engine binding because the Cloudflare account has not enabled
     Analytics Engine. Enable Analytics Engine in Cloudflare, then redeploy
-    InsightFlare to activate related analysis features.
+    Kusabist Insight to activate related analysis features.
   analyticsEngineDisabledHint: Analytics Engine settings are locked until
     Analytics Engine is enabled and the Worker is redeployed.
   analyticsEngineManagedTitle: "Analytics Engine reader is managed by the deployment"
-  analyticsEngineManagedDescription: "The account ID and API token come from the INSIGHTFLARE_AE_ACCOUNT_ID and INSIGHTFLARE_AE_API_TOKEN Worker variables. Change them where InsightFlare is deployed."
+  analyticsEngineManagedDescription: "The account ID and API token come from the INSIGHTFLARE_AE_ACCOUNT_ID and INSIGHTFLARE_AE_API_TOKEN Worker variables. Change them where Kusabist Insight is deployed."
   analyticsEngineOpenCloudflare: Open Cloudflare Analytics Engine
   analyticsEngineGuideTitle: Get Analytics Engine credentials
   analyticsEngineGuideDescription: Analytics Engine needs Cloudflare account
@@ -3485,7 +3485,7 @@ systemSettings:
   loginTurnstileGuideSteps:
     - Open the Cloudflare Dashboard and go to Turnstile.
     - Create a new widget and choose Invisible mode.
-    - Add the current InsightFlare login domain to the allowed hostnames.
+    - Add the current Kusabist Insight login domain to the allowed hostnames.
     - Copy the Site Key and Secret Key after the widget is created.
     - Enter the Site Key and Secret Key here, run the verification test, then
       save the configuration.

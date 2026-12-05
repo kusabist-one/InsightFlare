@@ -1,44 +1,11 @@
 import { type ReactNode, useId, useState } from "react";
 import { AutoResizer } from "@insightflare/ui/auto-resizer";
 import { AutoTransition } from "@insightflare/ui/auto-transition";
-import { Button } from "@insightflare/ui/button";
-import {
-  RiArrowDownSLine,
-  RiExternalLinkLine,
-  RiRocketLine,
-} from "@remixicon/react";
+import { RiArrowDownSLine } from "@remixicon/react";
 import { useReducedMotion } from "motion/react";
 
-import type { Locale } from "@/lib/i18n/config";
 import type { AppMessages } from "@/lib/i18n/messages";
 import { cn } from "@/lib/utils";
-
-export function AnalyticsEngineDeployAction({
-  locale,
-  messages,
-}: {
-  locale: Locale;
-  messages: AppMessages;
-}) {
-  return (
-    <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-3 border border-foreground/10 bg-background/40 p-3">
-      <p className="min-w-0 flex-[1_1_12rem] text-xs/relaxed text-muted-foreground">
-        {messages.onboarding.aeDeployDescription}
-      </p>
-      <Button asChild className="shrink-0">
-        <a
-          href={`https://deploy.insightflare.net/${locale}?utm_source=insightflare_app&utm_medium=product&utm_campaign=deploy&utm_content=analytics_engine_setup`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <RiRocketLine data-icon="inline-start" />
-          {messages.onboarding.aeDeployAction}
-          <RiExternalLinkLine data-icon="inline-end" />
-        </a>
-      </Button>
-    </div>
-  );
-}
 
 export function AnalyticsEngineManualSetup({
   messages,

@@ -20,7 +20,6 @@ import {
   RiAddLine,
   RiArrowRightUpLine,
   RiBarChartLine,
-  RiBookOpenLine,
   RiDashboardLine,
   RiFilterLine,
   RiGithubLine,
@@ -195,25 +194,21 @@ export function WorkspaceOnboarding({
       title: copy.traffic,
       description: copy.trafficDescription,
       Icon: RiBarChartLine,
-      path: buildSitePath(locale, "xeoos-team", "acme-corp-com"),
     },
     {
       title: copy.realtime,
       description: copy.realtimeDescription,
       Icon: RiPulseLine,
-      path: buildSitePath(locale, "xeoos-team", "acme-corp-com", "realtime"),
     },
     {
       title: copy.conversion,
       description: copy.conversionDescription,
       Icon: RiFilterLine,
-      path: buildSitePath(locale, "xeoos-team", "acme-corp-com", "funnels"),
     },
     {
       title: copy.dashboards,
       description: copy.dashboardsDescription,
       Icon: RiDashboardLine,
-      path: `/${locale}/app/dashboards/new`,
     },
   ];
   return (
@@ -255,35 +250,15 @@ export function WorkspaceOnboarding({
           </Card>
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-medium">{copy.explore}</h2>
-            <a
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              href="https://demo.insightflare.net/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {copy.demo}
-              <RiArrowRightUpLine className="size-3" />
-            </a>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            {features.map(({ title, description, Icon, path }, i) => (
-              <a
-                key={title}
-                href={`https://demo.insightflare.net${path}`}
-                target="_blank"
-                rel="noreferrer"
-                className="group block min-w-0 focus-visible:outline-2 focus-visible:outline-ring"
-                aria-label={`${title} · ${copy.demo}`}
-              >
-                <Card className="h-full transition-colors group-hover:border-foreground/25">
+            {features.map(({ title, description, Icon }, i) => (
+              <div key={title} className="min-w-0">
+                <Card className="h-full">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <Icon className="size-4 shrink-0" aria-hidden />
                       <span className="flex-1">{title}</span>
-                      <RiArrowRightUpLine
-                        className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
-                        aria-hidden
-                      />
                     </CardTitle>
                     <CardDescription>{description}</CardDescription>
                   </CardHeader>
@@ -291,7 +266,7 @@ export function WorkspaceOnboarding({
                     <PreviewGraphic kind={i} />
                   </CardContent>
                 </Card>
-              </a>
+              </div>
             ))}
           </div>
         </div>
@@ -315,18 +290,8 @@ export function WorkspaceOnboarding({
             <CardContent className="grid gap-3">
               {[
                 {
-                  label: copy.docs,
-                  href: "https://insightflare.net/docs",
-                  Icon: RiBookOpenLine,
-                },
-                {
-                  label: copy.demo,
-                  href: "https://demo.insightflare.net/",
-                  Icon: RiDashboardLine,
-                },
-                {
                   label: "GitHub",
-                  href: "https://github.com/RavelloH/InsightFlare",
+                  href: "https://github.com/kusabist-one/InsightFlare",
                   Icon: RiGithubLine,
                 },
               ].map(({ label, href, Icon }) => (

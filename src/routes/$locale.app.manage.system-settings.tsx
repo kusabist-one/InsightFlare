@@ -13,7 +13,6 @@ import {
   emailSettingsQueryOptions,
   NotificationEmailSettingsClient,
 } from "@/components/dashboard/system-settings/notification-email-settings-client";
-import { PerformanceReportingSettingsClient } from "@/components/dashboard/system-settings/performance-reporting-settings-client";
 import {
   retentionSettingsQueryOptions,
   ScheduledTaskRetentionSettingsClient,
@@ -87,11 +86,6 @@ function Page() {
         messages={messages}
         userId={dashboardRoot.user.id}
         deferredData={data.analyticsEngine}
-      />
-      <PerformanceReportingSettingsClient
-        locale={locale}
-        messages={messages}
-        userId={dashboardRoot.user.id}
       />
       <LoginTurnstileSettingsClient
         messages={messages}

@@ -104,14 +104,14 @@ export function ShareHeader({
                 >
                   <Image
                     src="/android-chrome-192x192.png"
-                    alt="InsightFlare"
+                    alt="Kusabist Insight"
                     width={192}
                     height={192}
                     className="size-6 shrink-0"
                     priority
                   />
                   <span className="hidden max-w-[24vw] truncate text-sm font-semibold md:block xl:max-w-none">
-                    <span className="text-primary">InsightFlare</span>{" "}
+                    <span className="text-primary">Kusabist Insight</span>{" "}
                     <span className="text-muted-foreground">V1</span>
                   </span>
                 </Link>

@@ -18,7 +18,6 @@ import Link from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 import {
-  AnalyticsEngineDeployAction,
   analyticsEngineGuideLinks,
   AnalyticsEngineManualSetup,
 } from "./analytics-engine-setup-actions";
@@ -111,7 +110,6 @@ export function AnalyticsEngineSetup({
       )}
       actions={
         <>
-          <AnalyticsEngineDeployAction locale={locale} messages={messages} />
           <AnalyticsEngineManualSetup messages={messages}>
             <div className="flex flex-wrap items-center gap-2">
               {reason === "disabled" ? (
@@ -131,7 +129,7 @@ export function AnalyticsEngineSetup({
               ) : reason === "writer_not_bound" ? (
                 <Button variant="outline" asChild>
                   <a
-                    href="https://insightflare.net/docs"
+                    href="https://developers.cloudflare.com/analytics/analytics-engine/get-started/"
                     target="_blank"
                     rel="noreferrer"
                   >

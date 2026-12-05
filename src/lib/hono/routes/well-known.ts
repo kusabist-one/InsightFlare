@@ -17,11 +17,9 @@ const TEXT_HEADERS = {
   "access-control-allow-origin": "*",
 };
 
-const SECURITY_TXT = `Contact: mailto:contact@insightflare.net
+const SECURITY_TXT = `Contact: https://kusabist.one/#contact
 Expires: 2027-06-25T00:00:00.000Z
-Preferred-Languages: en, zh, ja
-Acknowledgments: https://github.com/RavelloH/InsightFlare
-Policy: https://github.com/RavelloH/InsightFlare/blob/main/SECURITY.md
+Preferred-Languages: ja, en
 `;
 
 function getBaseUrl(request: Request): string {

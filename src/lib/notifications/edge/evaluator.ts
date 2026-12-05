@@ -138,10 +138,10 @@ function testRule(): NotificationRuleEvaluationResult {
       type: "test",
       severity: "info",
       requiresAttention: false,
-      title: "InsightFlare notification test",
-      summary: "This is a test notification from InsightFlare.",
+      title: "Kusabist Insight notification test",
+      summary: "This is a test notification from Kusabist Insight.",
       bodyText:
-        "This is a test notification from InsightFlare. If email is configured and enabled, this message also verifies Resend delivery.",
+        "This is a test notification from Kusabist Insight. If email is configured and enabled, this message also verifies Resend delivery.",
       data: {
         source: "rule_test",
       },

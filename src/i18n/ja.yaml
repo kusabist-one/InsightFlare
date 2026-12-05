@@ -8,7 +8,7 @@ uiGallery:
   library: UI ライブラリ
   componentsCount: "{count} 個のコンポーネント"
   statesCount: "{count} 個の状態"
-  designSystem: InsightFlare デザインシステム
+  designSystem: Kusabist Insight デザインシステム
   pageTitle: UI コンポーネント
   catalogSummary: "{components} 個のコンポーネント · {states} 個の prop 値"
   categories:
@@ -2403,7 +2403,7 @@ notificationEmail:
 runtimeConfigError:
   title: ランタイム設定が必要です
   eyebrow: デプロイを一時停止中
-  heading: UI を読み込む前に、InsightFlare にはランタイムシークレットが 1 つ必要です。
+  heading: UI を読み込む前に、Kusabist Insight にはランタイムシークレットが 1 つ必要です。
   description:
     アプリは起動していますが、現在のランタイム環境で必須の root secret
     を取得できないため、ダッシュボードへのアクセスを一時的にブロックしています。
@@ -2473,7 +2473,7 @@ errorPage:
   notFoundDescription: アドレスが正しくないか、ページが移動した可能性があります。
   errorEyebrow: アプリケーションエラー
   errorTitle: 問題が発生しました
-  errorDescription: InsightFlare はリクエストを完了できませんでした。以下の診断情報が調査に役立ちます。
+  errorDescription: Kusabist Insight はリクエストを完了できませんでした。以下の診断情報が調査に役立ちます。
   statusLabel: ステータス
   reasonLabel: 原因
   requestLabel: リクエストパス
@@ -3294,7 +3294,7 @@ systemSettings:
     saveFailed: "設定の保存に失敗しました"
     loadFailed: "設定の取得に失敗しました"
   title: システム設定
-  subtitle: この InsightFlare デプロイ全体の設定を管理します。
+  subtitle: この Kusabist Insight デプロイ全体の設定を管理します。
   guide: ガイド
   analyticsEngineTitle: Analytics Engine
   analyticsEngineDescription: リクエスト監視と将来のトラフィック・イベント分析で使用する Analytics Engine の Cloudflare 認証情報を設定します。
@@ -3309,10 +3309,10 @@ systemSettings:
   analyticsEngineDisabledTitle: Analytics Engine が有効ではありません
   analyticsEngineDisabledDescription: Cloudflare アカウントで Analytics Engine
     が有効化されていないため、このデプロイでは Analytics Engine バインディングが自動的に無効化されました。Cloudflare で
-    Analytics Engine を有効化し、InsightFlare を再デプロイすると関連分析機能が有効になります。
+    Analytics Engine を有効化し、Kusabist Insight を再デプロイすると関連分析機能が有効になります。
   analyticsEngineDisabledHint: Analytics Engine が有効化され Worker が再デプロイされるまで、Analytics Engine 設定はロックされます。
   analyticsEngineManagedTitle: "Analytics Engine の読み取り認証情報はデプロイ側で管理されています"
-  analyticsEngineManagedDescription: "アカウント ID と API トークンは Worker 変数 INSIGHTFLARE_AE_ACCOUNT_ID と INSIGHTFLARE_AE_API_TOKEN から読み込まれます。変更する場合は InsightFlare のデプロイ元で行ってください。"
+  analyticsEngineManagedDescription: "アカウント ID と API トークンは Worker 変数 INSIGHTFLARE_AE_ACCOUNT_ID と INSIGHTFLARE_AE_API_TOKEN から読み込まれます。変更する場合は Kusabist Insight のデプロイ元で行ってください。"
   analyticsEngineOpenCloudflare: Cloudflare Analytics Engine を開く
   analyticsEngineGuideTitle: Analytics Engine 認証情報を取得
   analyticsEngineGuideDescription: Analytics Engine には Cloudflare
@@ -3375,7 +3375,7 @@ systemSettings:
   loginTurnstileGuideSteps:
     - Cloudflare Dashboard を開き、Turnstile に移動します。
     - 新しいウィジェットを作成し、Invisible モードを選択します。
-    - 現在の InsightFlare ログインドメインを許可ホスト名に追加します。
+    - 現在の Kusabist Insight ログインドメインを許可ホスト名に追加します。
     - ウィジェット作成後に Site Key と Secret Key をコピーします。
     - ここに Site Key と Secret Key を入力し、検証テストを実行してから設定を保存します。
   enabledLabel: メール送信を有効化
