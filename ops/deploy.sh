@@ -42,8 +42,15 @@ echo "    restore: wrangler d1 time-travel restore $D1_NAME --bookmark=$bookmark
 export CLOUDFLARE_BUILD_ID="local-manual"
 export CI="true"
 
+# The migration step's first call to Cloudflare sometimes fails with "fetch
+# failed" before anything is applied. Building again is safe: migrations that
+# were already applied are skipped.
 echo "==> Building (applies D1 migrations)"
-pnpm run build
+if ! pnpm run build; then
+  echo "==> Build failed; trying once more in 10 seconds"
+  sleep 10
+  pnpm run build
+fi
 
 # Retries without Analytics Engine by itself while the account has it disabled.
 echo "==> Deploying"
