@@ -16,9 +16,10 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 | `weekly-report/report.sh add-key` | メインの API キーを登録する（入れ替えも同じ） |
 | `weekly-report/report.sh add-key CLIENT_A` | 別のチームの API キーを足す |
 | `weekly-report/report.sh remove-key CLIENT_A` | そのチームを読むのをやめる |
-| `weekly-report/report.sh webhook` | 送り先を登録して、試しに1通送る |
-| `weekly-report/report.sh remove-webhook` | 送るのをやめる |
-| `weekly-report/report.sh test` | 架空の数字のレポートを Webhook に送る |
+| `weekly-report/report.sh webhook` | 共通の送り先を登録して、試しに1通送る |
+| `weekly-report/report.sh webhook CLIENT_A` | そのチームのサイトだけの送り先を登録する |
+| `weekly-report/report.sh remove-webhook [CLIENT_A]` | 送るのをやめる |
+| `weekly-report/report.sh test [CLIENT_A]` | 架空の数字のレポートを Webhook に送る |
 | `weekly-report/report.sh run` | 今すぐ集計して送る |
 | `weekly-report/report.sh open` | レポートのページをブラウザで開く |
 
@@ -41,6 +42,7 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 | `INSIGHT_API_KEY_<名前>` | 任意。2つめ以降のチームの API キー。下の「複数のチーム」を見てください |
 | `VIEW_TOKEN` | レポートを見るための合言葉。`.prod.vars`（git には入れない）に控えがあります |
 | `WEBHOOK_URL` | 任意。レポートの送り先。カンマか改行で区切ると、複数に送れます |
+| `WEBHOOK_URL_<名前>` | 任意。そのチームのサイトだけの送り先 |
 | `WEBHOOK_SECRET` | 任意。下の「そのほか」の形式に署名を付けるための値 |
 
 ```sh
@@ -61,6 +63,18 @@ API キーは、発行したチームのサイトしか読めません。別の�
 - `POST /run` の応答では、どのキーで読んだかが `key` に出ます（`default` か、名前のうしろの部分）。キーの中身は出ません。
 - 1本のキーが失効していても、ほかのキーのサイトは集計されます。失敗は応答の `sites` に出ます。
 - 同じサイトが複数のキーで見える場合、集計するのは1回です。
+
+### チームごとの送り先
+
+`WEBHOOK_URL_<名前>` を登録すると、`INSIGHT_API_KEY_<名前>` で読んだサイトのレポートは、そこにだけ送られます。共通の `WEBHOOK_URL` には送りません。あるクライアントの数字が、ほかのクライアントのチャンネルに出ないようにするためです。専用の送り先がないチームのレポートは、共通の `WEBHOOK_URL` に送られます。
+
+| チーム | `WEBHOOK_URL_<名前>` | 送り先 |
+| --- | --- | --- |
+| メイン（`INSIGHT_API_KEY`） | （なし） | `WEBHOOK_URL` |
+| `CLIENT_A` | あり | `WEBHOOK_URL_CLIENT_A` だけ |
+| `CLIENT_B` | なし | `WEBHOOK_URL` |
+
+レポートのページ（`report.sh open`）には、すべてのチームのサイトが出ます。このページの URL は、クライアントには渡しません。
 
 ## Webhook
 

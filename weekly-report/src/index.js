@@ -11,6 +11,7 @@
  * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN,
  *   INSIGHT_API_KEY_<NAME> (optional; one more key per extra team),
  *   WEBHOOK_URL (optional; several URLs separated by commas or line breaks),
+ *   WEBHOOK_URL_<NAME> (optional; where the sites read with INSIGHT_API_KEY_<NAME> go),
  *   WEBHOOK_SECRET (optional; signs the generic JSON format)
  */
 
@@ -33,7 +34,8 @@ export default {
       const sample = url.searchParams.get("sample") === "1";
       const model = url.searchParams.get("model") || env.AI_MODEL;
       const notifySample = url.searchParams.get("notify") === "1";
-      return json(await (sample ? runSample(env, model, notifySample) : runAll(env, new Date())));
+      const team = url.searchParams.get("team") || "default";
+      return json(await (sample ? runSample(env, model, notifySample, team) : runAll(env, new Date())));
     }
     if (request.method === "GET" && url.pathname === "/api/reports") {
       return json(await latestReports(env));
@@ -360,7 +362,7 @@ async function runAll(env, now) {
         commentNote: ai.note,
       };
       await saveReport(env, site.id, ranges.weekStart, report);
-      const webhooks = await notify(env, report);
+      const webhooks = await notify(env, report, label);
       results.push({ site: site.name, key: label, ok: true, comment: Boolean(ai.text), note: ai.note, webhooks });
     } catch (error) {
       results.push({ site: site.name, key: label, ok: false, error: String(error?.message || error).slice(0, 300) });
@@ -370,7 +372,7 @@ async function runAll(env, now) {
 }
 
 /** Self-test with made-up numbers: exercises Workers AI, the number check and the page, not the API. */
-async function runSample(env, model, sendWebhook = false) {
+async function runSample(env, model, sendWebhook = false, team = "default") {
   const ranges = weekRanges(new Date(), Number(env.TIME_ZONE_OFFSET_HOURS || 9));
   const site = { id: "sample", name: "サンプル（架空の数字）", domain: "example.com" };
   const facts = buildFacts(site, ranges, {
@@ -387,7 +389,7 @@ async function runSample(env, model, sendWebhook = false) {
   const ai = await comment(env, facts, model);
   const report = { siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note };
   await env.REPORTS.put("latest:sample", JSON.stringify(report), { expirationTtl: DAY_MS / 1000 });
-  const webhooks = sendWebhook ? await notify(env, report) : undefined;
+  const webhooks = sendWebhook ? await notify(env, report, team) : undefined;
   return { ok: true, sample: true, model, comment: ai.text, note: ai.note, webhooks };
 }
 
@@ -443,14 +445,25 @@ async function hmacHex(secret, message) {
   return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Sends the report to every WEBHOOK_URL. A failed delivery is reported, never thrown: the report is already saved. */
-export async function notify(env, report) {
-  const targets = String(env.WEBHOOK_URL || "").split(/[\s,]+/).filter(Boolean);
+/**
+ * Where a team's reports go: WEBHOOK_URL_<NAME> when that team has one,
+ * otherwise WEBHOOK_URL. A team with its own destination is not also sent to
+ * the shared one, so that one client's numbers never reach another's channel.
+ */
+export function webhookTargets(env, label = "default") {
+  const own = label === "default" ? "" : String(env[`WEBHOOK_URL_${label}`] || "");
+  const split = (value) => String(value || "").split(/[\s,]+/).filter(Boolean);
+  return split(own).length > 0 ? { to: label, urls: split(own) } : { to: "default", urls: split(env.WEBHOOK_URL) };
+}
+
+/** Sends the report to the team's webhooks. A failed delivery is reported, never thrown: the report is already saved. */
+export async function notify(env, report, label = "default") {
+  const { to, urls: targets } = webhookTargets(env, label);
   const results = [];
   for (const target of targets) {
     const payload = webhookPayload(target, report);
     if (!payload) {
-      results.push({ ok: false, error: "WEBHOOK_URL に URL として読めない値があります。" });
+      results.push({ to, ok: false, error: "WEBHOOK_URL に URL として読めない値があります。" });
       continue;
     }
     try {
@@ -461,9 +474,9 @@ export async function notify(env, report) {
       }
       const response = await fetch(target, { method: "POST", headers, body, signal: AbortSignal.timeout(10000) });
       // The URL itself is a credential, so only the kind and the status are reported.
-      results.push({ kind: payload.kind, ok: response.ok, status: response.status });
+      results.push({ to, kind: payload.kind, ok: response.ok, status: response.status });
     } catch (error) {
-      results.push({ kind: payload.kind, ok: false, error: String(error?.name || "error") });
+      results.push({ to, kind: payload.kind, ok: false, error: String(error?.name || "error") });
     }
   }
   return results;
