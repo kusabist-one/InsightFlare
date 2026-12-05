@@ -6,6 +6,26 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 - 実行：毎週月曜 9:00（日本時間）。前の週（月〜日）と、その前の週を比べます。
 - 保存先：KV `REPORTS`（`latest:{siteId}` と `report:{siteId}:{週の開始日}`）
 
+## 設定と実行
+
+設定は、`report.sh` で行います。どのフォルダからでも呼べます。
+
+| コマンド | すること |
+| --- | --- |
+| `weekly-report/report.sh status` | 登録してある API キーと Webhook、最新のレポートを見る |
+| `weekly-report/report.sh add-key` | メインの API キーを登録する（入れ替えも同じ） |
+| `weekly-report/report.sh add-key CLIENT_A` | 別のチームの API キーを足す |
+| `weekly-report/report.sh remove-key CLIENT_A` | そのチームを読むのをやめる |
+| `weekly-report/report.sh webhook` | 送り先を登録して、試しに1通送る |
+| `weekly-report/report.sh remove-webhook` | 送るのをやめる |
+| `weekly-report/report.sh test` | 架空の数字のレポートを Webhook に送る |
+| `weekly-report/report.sh run` | 今すぐ集計して送る |
+| `weekly-report/report.sh open` | レポートのページをブラウザで開く |
+
+`add-key` は、貼り付けたキーで Kusabist Insight を実際に読み、読めるサイトを表示してから登録します。読めないキーは登録しません。キーと URL は画面に出ず、ファイルにも残りません。
+
+以下は、この中で行っていることの説明です。
+
 ## 仕組み
 
 1. API キーで見えるサイトを一覧し、サイトごとに `/api/v1/batch` を 1 回呼びます。
