@@ -291,7 +291,7 @@ export function WorkspaceOnboarding({
               {[
                 {
                   label: "GitHub",
-                  href: "https://github.com/kusabist-one/InsightFlare",
+                  href: "https://github.com/kusabist-one/kusabist-insight",
                   Icon: RiGithubLine,
                 },
               ].map(({ label, href, Icon }) => (

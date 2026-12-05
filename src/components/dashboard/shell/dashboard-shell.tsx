@@ -299,12 +299,12 @@ export function DashboardShell({
   const helpLinks = [
     {
       label: workspace.github,
-      href: "https://github.com/kusabist-one/InsightFlare",
+      href: "https://github.com/kusabist-one/kusabist-insight",
       Icon: RiGithubLine,
     },
     {
       label: workspace.feedback,
-      href: "https://github.com/kusabist-one/InsightFlare/issues/new/choose",
+      href: "https://github.com/kusabist-one/kusabist-insight/issues/new/choose",
       Icon: RiFeedbackLine,
     },
   ];

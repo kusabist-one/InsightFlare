@@ -100,7 +100,7 @@ function Page() {
             </div>
             <div className="flex flex-col gap-2 border-t pt-5 md:col-span-2 md:flex-row md:justify-end">
               <Button variant="outline" asChild>
-                <Link href="https://github.com/kusabist-one/InsightFlare">
+                <Link href="https://github.com/kusabist-one/kusabist-insight">
                   {copy.docsLabel}
                   <RiExternalLinkLine data-icon="inline-end" />
                 </Link>

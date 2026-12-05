@@ -18,4 +18,4 @@ InsightFlare の説明は、`.github/readme/` に元のまま残してありま�
 
 ## お問い合わせ
 
-不具合や要望は、このリポジトリの [Issues](https://github.com/kusabist-one/InsightFlare/issues) か、[お問い合わせフォーム](https://kusabist.one/#contact) までお寄せください。
+不具合や要望は、このリポジトリの [Issues](https://github.com/kusabist-one/kusabist-insight/issues) か、[お問い合わせフォーム](https://kusabist.one/#contact) までお寄せください。
