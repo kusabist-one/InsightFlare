@@ -2,6 +2,10 @@
 # The app itself (production branch) is never deployed from here: it runs D1
 # migrations and is deployed by hand with ops/deploy.sh.
 #
+# There is no manual trigger: GitHub only offers one for workflows on the
+# default branch, and main mirrors upstream. Redeploy by hand with
+# ops/deploy-addon.sh instead.
+#
 # Repository secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
 name: Deploy add-ons
 
@@ -13,12 +17,6 @@ on:
       - "ops/**"
       - ".github/**"
       - ".gitignore"
-  workflow_dispatch:
-    inputs:
-      addon:
-        description: "Folder to deploy (empty = every add-on)"
-        required: false
-        default: ""
 
 permissions:
   contents: read
@@ -36,7 +34,6 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      ADDON: ${{ inputs.addon }}
       BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@v4
@@ -54,9 +51,7 @@ jobs:
             exit 1
           fi
           all="$(for f in */wrangler.toml; do dirname "$f"; done)"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            targets="${ADDON:-$all}"
-          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             changed="$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | cut -d/ -f1 | sort -u)"
             targets="$(comm -12 <(echo "$all" | sort) <(echo "$changed"))"
           else

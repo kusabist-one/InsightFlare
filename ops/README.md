@@ -106,7 +106,7 @@ insight-addons/ops/deploy-addon.sh weekly-report
 
 ### 自動のデプロイ
 
-`addons` ブランチに push すると、GitHub Actions（`.github/workflows/deploy-addons.yml`）が、変更のあったアドオンだけを同じ `deploy-addon.sh` でデプロイします。`ops/`、`.md`、`.github/` だけの変更では動きません。Actions の画面から「Run workflow」で、フォルダを指定して手動でも実行できます。
+`addons` ブランチに push すると、GitHub Actions（`.github/workflows/deploy-addons.yml`）が、変更のあったアドオンだけを同じ `deploy-addon.sh` でデプロイします。`ops/`、`.md`、`.github/` だけの変更では動きません。変更なしで出し直すときは、手元で `deploy-addon.sh` を実行します（Actions の画面からの手動実行はできません。既定のブランチ `main` が上流と同じ内容で、そこにこのワークフローを置けないためです）。
 
 リポジトリのシークレットに、`CLOUDFLARE_API_TOKEN`（テンプレート「Edit Cloudflare Workers」で発行）と `CLOUDFLARE_ACCOUNT_ID` が必要です。Worker のシークレット（`INSIGHT_API_KEY` など）は Cloudflare の側にあり、Actions は触りません。
 
