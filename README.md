@@ -27,7 +27,3 @@ git worktree add ../insight-addons addons
 ├── InsightFlare/      production ブランチ（本体）
 └── insight-addons/    addons ブランチ（このフォルダ）
 ```
-
-## ライセンス
-
-このブランチの内容は、合同会社Kusabistが書いたものです。本体と同じく MIT ライセンスで公開します。
