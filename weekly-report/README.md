@@ -24,7 +24,7 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 
 ```sh
 cd weekly-report
-node ../../InsightFlare/node_modules/wrangler/bin/wrangler.js secret put INSIGHT_API_KEY
+../ops/wrangler.sh secret put INSIGHT_API_KEY
 ```
 
 ## Webhook
@@ -40,7 +40,7 @@ node ../../InsightFlare/node_modules/wrangler/bin/wrangler.js secret put INSIGHT
 「そのほか」の送り先では、`WEBHOOK_SECRET` を登録すると、本文の HMAC-SHA256 を `X-Insight-Signature: sha256=<16進>` で付けます。送信に失敗しても、レポートは KV に残ります。結果は `POST /run` の応答の `webhooks` で見られます。
 
 ```sh
-node ../../InsightFlare/node_modules/wrangler/bin/wrangler.js secret put WEBHOOK_URL
+../ops/wrangler.sh secret put WEBHOOK_URL
 ```
 
 ## 使い方
@@ -59,8 +59,7 @@ node ../../InsightFlare/node_modules/wrangler/bin/wrangler.js secret put WEBHOOK
 ## デプロイ
 
 ```sh
-cd weekly-report
-node ../../InsightFlare/node_modules/wrangler/bin/wrangler.js deploy
+ops/deploy-addon.sh weekly-report   # insight-addons で実行
 ```
 
 モデルは `wrangler.toml` の `AI_MODEL` で変えられます。`POST /run?model=<モデル名>` で、一度だけ別のモデルを試せます。

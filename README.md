@@ -3,7 +3,20 @@
 [Kusabist Insight](https://insight.kusabist.one) の本体には入れないものを置くブランチです。
 
 - `ops/`：本体をデプロイ、更新するスクリプトと、運用のメモ（[ops/README.md](ops/README.md)）
-- 今後：本体の API を使う追加の Worker（Workers AI でのレポート作成など）。1つの Worker を1つのフォルダに置きます
+- `weekly-report/`：週に一度、数字をまとめて Workers AI に所見を書かせ、Webhook に送る Worker（[weekly-report/README.md](weekly-report/README.md)）
+
+本体の API を使う追加の Worker は、1つの Worker を1つのフォルダに置きます。
+
+## よく使うコマンド
+
+`02-Analytics` で実行します。くわしくは [ops/README.md](ops/README.md) にあります。
+
+| コマンド | すること |
+| --- | --- |
+| `insight-addons/ops/status.sh` | 上流との差、push していない変更、いま動いている版、シークレットの有無を見る |
+| `insight-addons/ops/update.sh [タグ]` | 本体を上流に合わせて、デプロイする |
+| `insight-addons/ops/deploy.sh` | 本体をいまの `production` のままデプロイする |
+| `insight-addons/ops/deploy-addon.sh <フォルダ>` | アドオンの Worker を1つデプロイする |
 
 ## このブランチのきまり
 

@@ -4,6 +4,10 @@ compatibility_date = "2026-03-01"
 workers_dev = true
 preview_urls = false
 
+# Read by ops/deploy-addon.sh and ops/status.sh (WEBHOOK_URL and WEBHOOK_SECRET are optional)
+# ops:secrets = INSIGHT_API_KEY VIEW_TOKEN
+# ops:health = https://insight-weekly-report.kusabist.workers.dev/health
+
 # Mondays 09:00 JST (cron is in UTC)
 [triggers]
 crons = ["0 0 * * MON"]

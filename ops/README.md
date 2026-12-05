@@ -54,6 +54,14 @@ grep -rnE "insightflare\.net|RavelloH/InsightFlare" src --include="*.ts" --inclu
 
 配色を変えるときは、`:root` と `.dark` の2つのブロックに同じ変数を並べます。
 
+## 状態を見る
+
+```bash
+insight-addons/ops/status.sh
+```
+
+上流にまだ取り込んでいないコミット（新しいマイグレーションの数も）、コミットや push をしていない変更、Cloudflare でいま動いている版、アドオンのシークレットがそろっているかを、まとめて表示します。リモートから取得するだけで、何も変えません。更新する前と、作業のあとに実行します。
+
 ## 更新する
 
 月に1回か、上流が正式版を出したときに行います。
@@ -87,6 +95,22 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 4. `insight-addons/ops/deploy.sh`
 
 復元ポイントから後に記録された訪問は消えます。戻せるのは30日前までです。
+
+## アドオンをデプロイする
+
+```bash
+insight-addons/ops/deploy-addon.sh weekly-report
+```
+
+フォルダの `wrangler.toml` をデプロイし、必要なシークレットがあるかと、動作確認の URL が 200 を返すかを確かめます。確かめる内容は、`wrangler.toml` の中の `# ops:secrets = …` と `# ops:health = …` の行に書きます。新しいアドオンを足すときは、フォルダを作り、この2行を入れます。
+
+wrangler は、本体の `node_modules` にあるものを使います。アドオンのフォルダの中では、`../ops/wrangler.sh` で呼べます。
+
+```bash
+cd insight-addons/weekly-report
+../ops/wrangler.sh secret put WEBHOOK_URL   # シークレットを登録する
+../ops/wrangler.sh tail                     # ログを流して見る
+```
 
 ## 秘密の値
 
