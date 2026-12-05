@@ -29,7 +29,7 @@
 本体のクローンの隣に、worktree として開きます。`ops/` のスクリプトは、この並びを前提にしています。
 
 ```bash
-git clone https://github.com/kusabist-one/InsightFlare.git   # production をチェックアウトしておく
+git clone https://github.com/kusabist-one/kusabist-insight.git InsightFlare   # フォルダ名は InsightFlare のまま。production をチェックアウトしておく
 cd InsightFlare
 git switch production
 git worktree add ../insight-addons addons

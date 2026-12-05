@@ -14,7 +14,7 @@
 
 ## 置き場所
 
-- `02-Analytics/InsightFlare`：フォーク（[kusabist-one/InsightFlare](https://github.com/kusabist-one/InsightFlare)）の `production` ブランチ
+- `02-Analytics/InsightFlare`：フォーク（[kusabist-one/kusabist-insight](https://github.com/kusabist-one/kusabist-insight)）の `production` ブランチ
 - `02-Analytics/insight-addons`：同じフォークの `addons` ブランチ。このメモとスクリプトは、その `ops/` にあります
 
 スクリプトとメモは、`production` には置けません。上流のコミット時の検査（`scripts/check-repository-policy.mjs`）が、運用のための新しいファイルを本体のツリーに入れることを禁じているためです。`addons` は本体と履歴を共有しないブランチなので、この検査の対象になりません。コマンドは `02-Analytics` で実行します。
