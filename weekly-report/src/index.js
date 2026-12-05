@@ -1,0 +1,438 @@
+/**
+ * Weekly report for Kusabist Insight.
+ *
+ * Every Monday it reads last week's numbers for each site through the public
+ * API (/api/v1, read-only key), works out the changes from the week before in
+ * code, and asks Workers AI only to put those numbers into words. A comment
+ * that contains a number the data does not contain is thrown away.
+ *
+ * Bindings: AI (Workers AI), REPORTS (KV)
+ * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL
+ * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REPORT_TTL_SECONDS = 400 * 24 * 60 * 60;
+const SMALL_SAMPLE_VISITORS = 50;
+
+export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(runAll(env, new Date()));
+  },
+
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/health") return json({ ok: true });
+    if (!authorized(request, url, env)) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    if (request.method === "POST" && url.pathname === "/run") {
+      const sample = url.searchParams.get("sample") === "1";
+      const model = url.searchParams.get("model") || env.AI_MODEL;
+      return json(await (sample ? runSample(env, model) : runAll(env, new Date())));
+    }
+    if (request.method === "GET" && url.pathname === "/api/reports") {
+      return json(await latestReports(env));
+    }
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response(renderPage(await latestReports(env)), {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-robots-tag": "noindex, nofollow",
+          "referrer-policy": "no-referrer",
+        },
+      });
+    }
+    return new Response("Not found", { status: 404 });
+  },
+};
+
+function authorized(request, url, env) {
+  const expected = env.VIEW_TOKEN;
+  if (!expected) return false;
+  const header = request.headers.get("authorization") || "";
+  const given = header.startsWith("Bearer ")
+    ? header.slice(7)
+    : url.searchParams.get("token") || "";
+  return given.length === expected.length && given === expected;
+}
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value, null, 2), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+// ── Periods ──────────────────────────────────────────────────────────────
+
+/** The last full Monday-to-Monday week in the site's time zone, and the one before. */
+export function weekRanges(now, offsetHours) {
+  const offsetMs = offsetHours * 60 * 60 * 1000;
+  const local = new Date(now.getTime() + offsetMs);
+  const daysSinceMonday = (local.getUTCDay() + 6) % 7;
+  const mondayLocal = Date.UTC(
+    local.getUTCFullYear(),
+    local.getUTCMonth(),
+    local.getUTCDate() - daysSinceMonday,
+  );
+  const end = mondayLocal - offsetMs;
+  const start = end - 7 * DAY_MS;
+  const prevStart = start - 7 * DAY_MS;
+  const label = (ms) => new Date(ms + offsetMs).toISOString().slice(0, 10);
+  return {
+    current: { from: iso(start), to: iso(end) },
+    previous: { from: iso(prevStart), to: iso(start) },
+    label: `${label(start)} 〜 ${label(end - DAY_MS)}`,
+    previousLabel: `${label(prevStart)} 〜 ${label(start - DAY_MS)}`,
+    weekStart: label(start),
+  };
+}
+
+function iso(ms) {
+  return new Date(ms).toISOString().replace(".000Z", "Z");
+}
+
+// ── Kusabist Insight API ─────────────────────────────────────────────────
+
+async function api(env, method, path, body) {
+  const response = await fetch(`${env.INSIGHT_BASE_URL}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${env.INSIGHT_API_KEY}`,
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`${method} ${path} -> ${response.status} ${text.slice(0, 200)}`);
+  }
+  return JSON.parse(text);
+}
+
+/** One batch request per site keeps the run well inside the subrequest limit. */
+async function collect(env, site, ranges) {
+  const base = `/api/v1/sites/${encodeURIComponent(site.id)}/analytics`;
+  const range = (r) => ({ kind: "absolute", from: r.from, to: r.to });
+  const both = (id, path, extra) => [
+    { id: `${id}_cur`, method: "POST", path: `${base}/${path}`, body: { timeRange: range(ranges.current), ...extra } },
+    { id: `${id}_prev`, method: "POST", path: `${base}/${path}`, body: { timeRange: range(ranges.previous), ...extra } },
+  ];
+  const requests = [
+    ...both("overview", "overview", {}),
+    ...both("channels", "channels", { limit: 8 }),
+    ...both("pages", "pages", { page: { limit: 50 }, includeDetails: false }),
+    ...both("events", "events/summary", {}),
+    {
+      id: "referrers_cur",
+      method: "POST",
+      path: `${base}/referrers`,
+      body: {
+        timeRange: range(ranges.current),
+        sort: "visitors",
+        direction: "desc",
+        page: { limit: 8 },
+        includeFullUrl: false,
+      },
+    },
+  ];
+  const result = await api(env, "POST", "/api/v1/batch", { requests, deadlineMs: 25000 });
+  const byId = {};
+  for (const item of result.data.responses) {
+    if (item.status !== 200) {
+      throw new Error(`batch item ${item.id} -> ${item.status} ${JSON.stringify(item.body).slice(0, 200)}`);
+    }
+    byId[item.id] = item.body.data;
+  }
+  return byId;
+}
+
+// ── Facts: every number in the report is computed here ───────────────────
+
+export function changePercent(current, previous) {
+  if (!previous) return null;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+function pair(current, previous) {
+  const cur = Number(current) || 0;
+  const prev = Number(previous) || 0;
+  return { current: cur, previous: prev, changePercent: changePercent(cur, prev) };
+}
+
+function joinRows(currentItems, previousItems, key, metric, limit) {
+  const previous = new Map((previousItems || []).map((row) => [row[key], Number(row[metric]) || 0]));
+  return (currentItems || []).slice(0, limit).map((row) => ({
+    name: String(row[key] ?? ""),
+    ...pair(row[metric], previous.get(row[key])),
+  }));
+}
+
+export function buildFacts(site, ranges, data) {
+  const cur = data.overview_cur || {};
+  const prev = data.overview_prev || {};
+  const rate = (value) => Math.round((Number(value) || 0) * 1000) / 10;
+  return {
+    site: { name: site.name, domain: site.domain },
+    period: ranges.label,
+    comparedWith: ranges.previousLabel,
+    totals: {
+      visitors: pair(cur.visitors, prev.visitors),
+      sessions: pair(cur.sessions, prev.sessions),
+      views: pair(cur.views, prev.views),
+      bounceRatePercent: { current: rate(cur.bounceRate), previous: rate(prev.bounceRate) },
+      avgDurationSeconds: {
+        current: Math.round((Number(cur.avgDurationMs) || 0) / 1000),
+        previous: Math.round((Number(prev.avgDurationMs) || 0) / 1000),
+      },
+    },
+    channels: joinRows(data.channels_cur?.items, data.channels_prev?.items, "channel", "visitors", 8),
+    pages: joinRows(data.pages_cur?.items, data.pages_prev?.items, "pathname", "views", 10),
+    referrers: (data.referrers_cur?.items || []).slice(0, 8).map((row) => ({
+      name: String(row.referrer ?? ""),
+      visitors: Number(row.visitors) || 0,
+    })),
+    events: joinRows(
+      data.events_cur?.cards?.event?.name,
+      data.events_prev?.cards?.event?.name,
+      "label",
+      "sessions",
+      8,
+    ),
+    smallSample: (Number(cur.visitors) || 0) < SMALL_SAMPLE_VISITORS,
+  };
+}
+
+// ── Workers AI: wording only ─────────────────────────────────────────────
+
+const SYSTEM_PROMPT = `あなたは、ウェブサイトのアクセス解析の週次レポートに、短い所見を書く担当です。
+次のきまりを守ってください。
+- 渡されたデータにある数字だけを使う。計算しなおさない。データにない数字は書かない。
+- 「- 」で始まる箇条書きを3〜5行。1行は80字まで。です・ます調の日本語。
+- 変化の大きいものから書く。前の週との比較は、changePercent の値をそのまま使う（null は前の週が0という意味なので、割合は書かず「前の週はなかった」と書く）。
+- events に contact_submit があれば、問い合わせの数として必ず触れる。
+- smallSample が true のときは、最初の行で、数が少ないので割合の変化は参考ていどだと断る。
+- 指標や流入の種類は日本語で書く（visitors=訪問者、sessions=セッション、views=表示回数、organic_search=検索、direct=直接、social=SNS、referral=他サイトからのリンク）。ページのパスとイベント名は、そのまま書く。
+- 原因の推測や助言は書かない。最後の1行だけ、次に確かめるとよい点を1つ挙げてよい。
+- 箇条書きのほかには、前置きも見出しも書かない。`;
+
+async function describe(env, facts, model) {
+  const output = await env.AI.run(model, {
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: JSON.stringify(facts) },
+    ],
+    // The task is wording, not reasoning: thinking only spends the token budget.
+    chat_template_kwargs: { enable_thinking: false },
+    max_tokens: 1200,
+    temperature: 0.2,
+  });
+  const choice = output?.choices?.[0];
+  const text = output?.response ?? choice?.message?.content ?? "";
+  if (!String(text).trim()) {
+    throw new Error(
+      `empty answer (finish_reason=${choice?.finish_reason ?? "?"}, usage=${JSON.stringify(output?.usage ?? null)})`,
+    );
+  }
+  return String(text).trim();
+}
+
+/** Every number the model may mention: the facts themselves, as it would print them. */
+export function allowedNumbers(facts) {
+  const allowed = new Set();
+  const add = (n) => {
+    if (typeof n !== "number" || !Number.isFinite(n)) return;
+    const abs = Math.abs(n);
+    allowed.add(String(abs));
+    allowed.add(abs.toFixed(1));
+    if (Number.isInteger(abs)) allowed.add(String(abs));
+  };
+  const walk = (value) => {
+    if (typeof value === "number") add(value);
+    else if (typeof value === "string") {
+      for (const match of value.match(/\d+(?:\.\d+)?/g) || []) allowed.add(String(Number(match)));
+    } else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  walk(facts);
+  return allowed;
+}
+
+/** Numbers in the text that are not in the data. Small counts ("3つ", "1週間") are let through. */
+export function unsupportedNumbers(text, facts) {
+  const allowed = allowedNumbers(facts);
+  const found = text.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+(?:\.\d+)?/g) || [];
+  return [...new Set(found)].filter((raw) => {
+    const n = Number(raw);
+    if (Number.isInteger(n) && n <= 7) return false;
+    return !allowed.has(String(n)) && !allowed.has(n.toFixed(1));
+  });
+}
+
+async function comment(env, facts, model = env.AI_MODEL) {
+  try {
+    const text = await describe(env, facts, model);
+    const bad = unsupportedNumbers(text, facts);
+    if (bad.length > 0) {
+      return {
+        text: null,
+        note: `AI の文章に、データにない数字（${bad.join("、")}）が含まれていたため、表示していません。`,
+      };
+    }
+    return { text, note: null };
+  } catch (error) {
+    return { text: null, note: `AI の呼び出しに失敗しました：${String(error?.message || error).slice(0, 200)}` };
+  }
+}
+
+// ── Run ──────────────────────────────────────────────────────────────────
+
+async function saveReport(env, siteId, weekStart, report) {
+  const body = JSON.stringify(report);
+  await env.REPORTS.put(`report:${siteId}:${weekStart}`, body, { expirationTtl: REPORT_TTL_SECONDS });
+  await env.REPORTS.put(`latest:${siteId}`, body);
+}
+
+async function runAll(env, now) {
+  if (!env.INSIGHT_API_KEY) {
+    return { ok: false, error: "INSIGHT_API_KEY is not set (wrangler secret put INSIGHT_API_KEY)" };
+  }
+  const ranges = weekRanges(now, Number(env.TIME_ZONE_OFFSET_HOURS || 9));
+  const sites = (await api(env, "GET", "/api/v1/sites")).data.items;
+  const results = [];
+  for (const site of sites) {
+    try {
+      const facts = buildFacts(site, ranges, await collect(env, site, ranges));
+      const ai = await comment(env, facts);
+      await saveReport(env, site.id, ranges.weekStart, {
+        siteId: site.id,
+        generatedAt: now.toISOString(),
+        model: env.AI_MODEL,
+        facts,
+        comment: ai.text,
+        commentNote: ai.note,
+      });
+      results.push({ site: site.name, ok: true, comment: Boolean(ai.text), note: ai.note });
+    } catch (error) {
+      results.push({ site: site.name, ok: false, error: String(error?.message || error).slice(0, 300) });
+    }
+  }
+  return { ok: results.every((r) => r.ok), period: ranges.label, sites: results };
+}
+
+/** Self-test with made-up numbers: exercises Workers AI, the number check and the page, not the API. */
+async function runSample(env, model) {
+  const ranges = weekRanges(new Date(), Number(env.TIME_ZONE_OFFSET_HOURS || 9));
+  const site = { id: "sample", name: "サンプル（架空の数字）", domain: "example.com" };
+  const facts = buildFacts(site, ranges, {
+    overview_cur: { visitors: 412, sessions: 536, views: 1284, bounceRate: 0.47, avgDurationMs: 73000 },
+    overview_prev: { visitors: 305, sessions: 389, views: 902, bounceRate: 0.52, avgDurationMs: 61000 },
+    channels_cur: { items: [{ channel: "organic_search", visitors: 188 }, { channel: "direct", visitors: 121 }, { channel: "social", visitors: 74 }, { channel: "referral", visitors: 29 }] },
+    channels_prev: { items: [{ channel: "organic_search", visitors: 171 }, { channel: "direct", visitors: 98 }, { channel: "social", visitors: 21 }, { channel: "referral", visitors: 15 }] },
+    pages_cur: { items: [{ pathname: "/", views: 601 }, { pathname: "/news/why-kusabi", views: 322 }, { pathname: "/privacy", views: 44 }] },
+    pages_prev: { items: [{ pathname: "/", views: 540 }, { pathname: "/news/why-kusabi", views: 96 }, { pathname: "/privacy", views: 38 }] },
+    referrers_cur: { items: [{ referrer: "google.com", visitors: 180 }, { referrer: "x.com", visitors: 66 }] },
+    events_cur: { cards: { event: { name: [{ label: "cta_click", sessions: 58 }, { label: "contact_submit", sessions: 9 }] } } },
+    events_prev: { cards: { event: { name: [{ label: "cta_click", sessions: 41 }, { label: "contact_submit", sessions: 4 }] } } },
+  });
+  const ai = await comment(env, facts, model);
+  await env.REPORTS.put(
+    "latest:sample",
+    JSON.stringify({ siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note }),
+    { expirationTtl: DAY_MS / 1000 },
+  );
+  return { ok: true, sample: true, model, comment: ai.text, note: ai.note };
+}
+
+async function latestReports(env) {
+  const list = await env.REPORTS.list({ prefix: "latest:" });
+  const reports = await Promise.all(list.keys.map((key) => env.REPORTS.get(key.name, "json")));
+  return reports
+    .filter(Boolean)
+    .sort((a, b) => (b.facts.totals.visitors.current || 0) - (a.facts.totals.visitors.current || 0));
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────
+
+const esc = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const num = (n) => Number(n || 0).toLocaleString("ja-JP");
+
+function change(p) {
+  if (p === null || p === undefined) return '<span class="flat">前週なし</span>';
+  if (p === 0) return '<span class="flat">±0%</span>';
+  return `<span class="${p > 0 ? "up" : "down"}">${p > 0 ? "+" : ""}${p}%</span>`;
+}
+
+function rows(items, unit) {
+  if (!items.length) return '<p class="empty">データがありません。</p>';
+  return `<table><tbody>${items
+    .map(
+      (row) =>
+        `<tr><th>${esc(row.name || "（なし）")}</th><td>${num(row.current ?? row.visitors)}${unit}</td><td>${
+          "changePercent" in row ? change(row.changePercent) : ""
+        }</td></tr>`,
+    )
+    .join("")}</tbody></table>`;
+}
+
+function renderReport(report) {
+  const f = report.facts;
+  const t = f.totals;
+  const stat = (label, p, unit = "") =>
+    `<div class="stat"><span>${label}</span><strong>${num(p.current)}${unit}</strong>${
+      "changePercent" in p ? change(p.changePercent) : `<span class="flat">前週 ${num(p.previous)}${unit}</span>`
+    }</div>`;
+  const commentHtml = report.comment
+    ? `<ul class="comment">${report.comment
+        .split("\n")
+        .map((line) => line.replace(/^\s*[-・*]\s*/, "").trim())
+        .filter(Boolean)
+        .map((line) => `<li>${esc(line)}</li>`)
+        .join("")}</ul><p class="ai">この所見は AI（${esc(report.model)}）が書きました。数字は集計した値です。</p>`
+    : `<p class="empty">${esc(report.commentNote || "所見はありません。")}</p>`;
+  return `<section>
+<h2>${esc(f.site.name)} <small>${esc(f.site.domain)}</small></h2>
+<p class="period">${esc(f.period)}（前の週：${esc(f.comparedWith)}）</p>
+<div class="stats">${stat("訪問者", t.visitors)}${stat("セッション", t.sessions)}${stat("ページビュー", t.views)}${stat("直帰率", t.bounceRatePercent, "%")}${stat("平均滞在", t.avgDurationSeconds, "秒")}</div>
+<h3>所見</h3>${commentHtml}
+<div class="cols">
+<div><h3>流入の種類（訪問者）</h3>${rows(f.channels, "")}</div>
+<div><h3>よく見られたページ（表示回数）</h3>${rows(f.pages, "")}</div>
+<div><h3>リンク元（訪問者）</h3>${rows(f.referrers, "")}</div>
+<div><h3>イベント（セッション）</h3>${rows(f.events, "")}</div>
+</div>
+</section>`;
+}
+
+function renderPage(reports) {
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>週次レポート - Kusabist Insight</title>
+<style>
+:root{--bg:#fff;--fg:#171717;--muted:#696969;--line:#e5e5e5;--brand:#01659e;--up:#03724f;--down:#c2272d;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#262626;--brand:#70bffe;--up:#3ad198;--down:#fe8b83}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}h2 small{color:var(--muted);font-weight:400;font-size:13px}
+h3{font-size:13px;color:var(--muted);font-weight:500;margin:20px 0 6px}
+section{border-top:1px solid var(--line);padding:28px 0}
+.period,.ai,.empty,.lead{color:var(--muted);font-size:13px;margin:2px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:14px}
+.stat{border:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column}
+.stat span{font-size:12px;color:var(--muted)}.stat strong{font-size:22px;font-variant-numeric:tabular-nums}
+.up{color:var(--up)!important}.down{color:var(--down)!important}.flat{color:var(--muted)}
+.comment{margin:0;padding-left:20px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 28px}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;font-weight:400;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:10px}tr{border-bottom:1px solid var(--line)}th,td{padding-top:5px;padding-bottom:5px}
+</style></head><body><main>
+<h1>週次レポート</h1><p class="lead">Kusabist Insight · 月曜の朝に、前の週（月〜日）をまとめます。</p>
+${reports.length ? reports.map(renderReport).join("") : '<section><p class="empty">まだレポートがありません。</p></section>'}
+</main></body></html>`;
+}

@@ -1,0 +1,24 @@
+name = "insight-weekly-report"
+main = "src/index.js"
+compatibility_date = "2026-03-01"
+workers_dev = true
+preview_urls = false
+
+# Mondays 09:00 JST (cron is in UTC)
+[triggers]
+crons = ["0 0 * * MON"]
+
+[vars]
+INSIGHT_BASE_URL = "https://insight.kusabist.one"
+TIME_ZONE_OFFSET_HOURS = "9"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "REPORTS"
+id = "7751a2a87d764cdc9d3dd278755573ed"
+
+[observability.logs]
+enabled = true
