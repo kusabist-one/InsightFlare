@@ -278,6 +278,10 @@ export function unsupportedNumbers(text, facts) {
 }
 
 async function comment(env, facts, model = env.AI_MODEL) {
+  // Nothing to put into words: do not ask the model to comment on zeros.
+  if (!facts.totals.views.current && !facts.totals.views.previous) {
+    return { text: null, note: "この週と前の週には、アクセスの記録がありません。" };
+  }
   try {
     const text = await describe(env, facts, model);
     const bad = unsupportedNumbers(text, facts);
@@ -374,6 +378,8 @@ export function reportText(report, bold = (s) => s) {
       if (body) lines.push(`・${body}`);
     }
     lines.push("（所見は AI が書きました。数字は集計した値です。）");
+  } else if (report.commentNote) {
+    lines.push("", report.commentNote);
   }
   return lines.join("\n");
 }
