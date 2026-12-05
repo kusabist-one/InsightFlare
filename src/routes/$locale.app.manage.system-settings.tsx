@@ -5,7 +5,6 @@ import {
   AnalyticsEngineSettingsClient,
   analyticsEngineSettingsQueryOptions,
 } from "@/components/dashboard/system-settings/analytics-engine-settings-client";
-import { AutomaticIssueFeedbackSettingsClient } from "@/components/dashboard/system-settings/automatic-issue-feedback-settings-client";
 import {
   LoginTurnstileSettingsClient,
   turnstileSettingsQueryOptions,
@@ -105,11 +104,6 @@ function Page() {
         messages={messages}
         userId={dashboardRoot.user.id}
         deferredData={data.retention}
-      />
-      <AutomaticIssueFeedbackSettingsClient
-        locale={locale}
-        messages={messages}
-        userId={dashboardRoot.user.id}
       />
     </div>
   );
