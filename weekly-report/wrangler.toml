@@ -12,6 +12,12 @@ preview_urls = false
 # login cookie reaches it (see "SSO" in src/index.js).
 routes = [{ pattern = "insight.kusabist.one/addons/weekly-report*", zone_name = "kusabist.one" }]
 
+# The app's font, served to the add-on pages (shared/shell.js).
+[[rules]]
+type = "Data"
+globs = ["**/*.woff2"]
+fallthrough = false
+
 # Asks the app whether the visitor is logged in.
 [[services]]
 binding = "INSIGHT"

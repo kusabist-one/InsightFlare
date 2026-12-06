@@ -21,6 +21,7 @@
  */
 import TRACKER from "./tracker.client.js";
 import VIEWER from "./viewer.client.js";
+import { FONT_PATH, esc, fontResponse, shellPage, sitePath } from "../../shared/shell.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CLICKS_PER_REQUEST = 50;
@@ -39,6 +40,7 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     if (env.SSO_HOST && url.hostname === env.SSO_HOST) {
+      if (pathname === `${env.SSO_PREFIX}${FONT_PATH}`) return fontResponse();
       return ssoRequest(request, env, url, async (path, access) => {
         if (path === "/") return htmlPage(await renderDashboard(env, url, access));
         if (path === "/api/pages") return json(await pageList(env, url, access));
@@ -48,6 +50,7 @@ export default {
       });
     }
     if (pathname === "/health") return json({ ok: true });
+    if (pathname === FONT_PATH) return fontResponse();
     if (request.method === "GET" && pathname === "/h.js") return script(TRACKER, url);
     if (request.method === "GET" && pathname === "/v.js") return script(VIEWER, url);
     if (request.method === "POST" && pathname === "/c") return collect(request, env, ctx);
@@ -259,28 +262,6 @@ export async function validViewToken(env, host, token, now = Date.now()) {
 // other accounts see what belongs to the sites the app lets them see. Only
 // reading is offered on this host.
 
-const ADDON_PAGES = [
-  ["/addons/heatmap/", "ヒートマップ"],
-  ["/addons/weekly-report/", "週次レポート"],
-];
-
-/** The same site in an add-on: the app's /<locale>/app/<team>/<site> with "app" swapped for the add-on. */
-function sitePath(base, site) {
-  return `${base}${encodeURIComponent(site.teamSlug)}/${encodeURIComponent(site.slug)}`;
-}
-
-/**
- * Links between the app and the add-on pages, shown only on the app's host.
- * With a site, the links stay on that site.
- */
-function addonNav(current, site = null) {
-  const links = ADDON_PAGES.map(([base, label]) =>
-    base === current ? `<strong>${label}</strong>` : `<a href="${site ? sitePath(base, site) : base}">${label}</a>`,
-  );
-  links.unshift('<a href="/">Kusabist Insight</a>');
-  if (site) links.push(`<a href="${current}">すべてのサイト</a>`);
-  return `<nav class="lead" aria-label="Kusabist Insight">${links.join(" · ")}</nav>`;
-}
 
 /** The app's own rule for a site's name in its URLs (src/lib/dashboard/server.ts, getSiteSlug). */
 export function siteSlugOf(site) {
@@ -592,11 +573,22 @@ async function deleteOldData(env, now) {
 
 // ── Dashboard ────────────────────────────────────────────────────────────
 
-const esc = (value) =>
-  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const num = (n) => Number(n || 0).toLocaleString("ja-JP");
 
 const bareHost = (value) => String(value || "").toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/^www\./, "");
+
+const PAGE_CSS = `
+.pages{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:12px}
+.page{min-width:0}
+.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.path{font-weight:600;font-size:14px;word-break:break-all}
+dl{margin:12px 0 0;display:grid;gap:6px}dl div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:center}
+dt{color:var(--muted);font-size:12px}dd{margin:0;display:flex;align-items:center;gap:10px;font-size:12px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+dd b{font-weight:600}
+.bar{flex:1 1 60px;min-width:0;max-width:420px;height:8px;background:var(--muted-bg);overflow:hidden}
+.fill{display:block;height:100%}.fill.views{background:var(--primary)}.fill.clicks{background:var(--warm)}
+.depth{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px;width:100%;max-width:238px}.cell{height:10px;background:var(--primary)}
+.reach,.none,.devices{color:var(--muted);font-size:12px}.devices{margin:10px 0 0}.reach b{color:var(--fg)}`;
 
 /**
  * Ten cells from the top of the page to the bottom; a cell is as strong as the
@@ -623,10 +615,10 @@ async function renderDashboard(env, url, access, site = null) {
   const siteOf = (host) => (access?.sites || []).find((candidate) => candidate.id === data.links[host]);
   const linkNote = (host) => {
     if (!manages) return "";
-    if (data.links[host]) return '<p class="tag">Kusabist Insight のサイトとひも付け済みです。そのサイトを見られる人が、このヒートマップも見られます。</p>';
+    if (data.links[host]) return '<p class="note">Kusabist Insight のサイトとひも付け済みです。そのサイトを見られる人が、このヒートマップも見られます。</p>';
     const match = (access?.sites || []).find((site) => bareHost(site.domain) === bareHost(host));
     const command = match ? `heatmap.sh link ${esc(host)} ${esc(match.id)}` : `heatmap.sh link ${esc(host)} &lt;サイトのID&gt;`;
-    return `<p class="tag">Kusabist Insight のサイトとひも付けていません。今は管理者だけが見られます。ひも付けるには：<code>${command}</code>${match ? `（${esc(match.name)}）` : ""}</p>`;
+    return `<p class="note">Kusabist Insight のサイトとひも付けていません。今は管理者だけが見られます。ひも付けるには：<code>${command}</code>${match ? `（${esc(match.name)}）` : ""}</p>`;
   };
   const sections = [];
   for (const host of data.sites) {
@@ -642,9 +634,9 @@ async function renderDashboard(env, url, access, site = null) {
           .filter(([name]) => p.byDevice[name]?.views || p.byDevice[name]?.clicks)
           .map(([name, label]) => `${label} ${num(p.byDevice[name].views)}`)
           .join(" · ");
-        return `<li class="page">
+        return `<li class="page card">
 <div class="head"><span class="path">${esc(p.path)}</span>
-<a class="open" href="https://${esc(host)}${esc(p.path)}#ih=${token}" target="_blank" rel="noopener">ヒートマップを開く<span aria-hidden="true"> ↗</span></a></div>
+<a class="btn" href="https://${esc(host)}${esc(p.path)}#ih=${token}" target="_blank" rel="noopener">ヒートマップを開く<span aria-hidden="true"> ↗</span></a></div>
 <dl>
 <div><dt>表示</dt><dd>${bar(p.views, maxViews, "views")}<b>${num(p.views)}</b></dd></div>
 <div><dt>クリック</dt><dd>${bar(p.clicks, maxClicks, "clicks")}<b>${num(p.clicks)}</b></dd></div>
@@ -656,51 +648,28 @@ ${devices ? `<p class="devices">表示の内訳：${devices}</p>` : ""}
       .join("");
     const scoped = !site && siteOf(host);
     sections.push(`<section><h2>${esc(host)}${scoped ? ` <small><a href="${sitePath("/addons/heatmap/", scoped)}">${esc(scoped.name)} だけを開く</a></small>` : ""}</h2>
-${linkNote(host)}${manages ? `<p class="tag">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>` : ""}
+${linkNote(host)}${manages ? `<p class="note">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>` : ""}
 ${
   rows
     ? `<ul class="pages">${rows}</ul>`
     : '<p class="empty">この期間の記録は、まだありません。タグを入れたページが開かれると、ここに出ます。</p>'
 }</section>`);
   }
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>ヒートマップ - Kusabist Insight</title>
-<style>
-:root{--bg:#fff;--fg:#171717;--muted:#696969;--line:#e5e5e5;--brand:#01659e;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#262626;--brand:#70bffe}}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
-h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}h2 small{font-weight:400;font-size:13px;margin-left:8px}
-section{border-top:1px solid var(--line);padding:24px 0}
-.lead,.tag,.empty{color:var(--muted);font-size:13px;margin:4px 0}
-code{font-size:12px;background:color-mix(in srgb,var(--fg) 7%,transparent);padding:2px 6px;border-radius:4px;word-break:break-all}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
-th{text-align:left;font-weight:400}td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:14px}
-thead td,thead th{color:var(--muted);font-size:12px;vertical-align:bottom}tr{border-bottom:1px solid var(--line)}th,td{padding-top:6px;padding-bottom:6px}
-a{color:var(--brand)}
-.pages{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
-.page{border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
-.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
-.path{font-weight:600;font-size:15px;word-break:break-all}
-.open{display:inline-block;background:var(--brand);color:var(--bg);text-decoration:none;font-weight:600;font-size:13px;padding:6px 14px;border-radius:6px;white-space:nowrap}
-.open:hover{filter:brightness(1.1)}.open:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
-dl{margin:10px 0 0;display:grid;gap:6px}dl div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:center}
-dt{color:var(--muted);font-size:12px}dd{margin:0;display:flex;align-items:center;gap:10px;font-size:13px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
-.bar{flex:1 1 60px;min-width:0;max-width:420px;height:8px;border-radius:4px;background:color-mix(in srgb,var(--fg) 9%,transparent);overflow:hidden}
-.fill{display:block;height:100%;border-radius:4px}.fill.views{background:var(--brand)}.fill.clicks{background:#e8793a}
-.depth{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px;width:100%;max-width:238px}.cell{height:10px;border-radius:2px;background:var(--brand)}
-.reach,.none,.devices{color:var(--muted);font-size:12px}.devices{margin:8px 0 0}.reach b{color:var(--fg)}
-</style></head><body><main>
-<h1>ヒートマップ${site ? `：${esc(site.name)}` : ""}</h1>
-${sso ? addonNav("/addons/heatmap/", site) : '<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a></p>'}
-<p class="lead">直近 ${data.days} 日。「ヒートマップを開く」を押すと、実際のページが開き、押された場所が枠と順位で重なって表示されます。</p>
-<p class="lead">開いたページの窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。リンクは 12 時間で切れます。</p>
-${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : `<section><p class="empty">${
+  return shellPage({
+    current: "/addons/heatmap/",
+    sso,
+    site,
+    fontBase: sso ? env.SSO_PREFIX : "",
+    logout: true,
+    heading: "ヒートマップ",
+    lead: `直近 ${data.days} 日。「ヒートマップを開く」を押すと、実際のページが開き、押された場所が枠と順位で重なって表示されます。開いたページの窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。`,
+    css: PAGE_CSS,
+    body: sections.length ? sections.join("") : `<section><p class="empty">${
         site
           ? `このサイトのヒートマップは、まだありません。${manages ? `ホストを登録して、ひも付けます：<code>heatmap.sh add-site &lt;ホスト名&gt; ${esc(site.id)}</code>` : ""}`
           : manages
             ? "サイトが登録されていません。heatmap.sh add-site で登録します。"
             : "このアカウントで見られるヒートマップは、まだありません。"
-      }</p></section>`}
-</main></body></html>`;
+      }</p></section>`,
+  });
 }

@@ -17,6 +17,7 @@
  *   WEBHOOK_URL_<NAME> (optional; where the sites read with INSIGHT_API_KEY_<NAME> go),
  *   WEBHOOK_SECRET (optional; signs the generic JSON format)
  */
+import { FONT_PATH, esc, fontResponse, shellPage, sitePath } from "../../shared/shell.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REPORT_TTL_SECONDS = 400 * 24 * 60 * 60;
@@ -30,18 +31,20 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (env.SSO_HOST && url.hostname === env.SSO_HOST) {
+      if (url.pathname === `${env.SSO_PREFIX}${FONT_PATH}`) return fontResponse();
       return ssoRequest(request, env, url, async (path, access) => {
         // Reports are stored under the app's site ids, so the app's answer filters them directly.
         const allowed = new Set(access.sites.map((site) => site.id));
         const reports = (await latestReports(env)).filter((report) => access.role === "admin" || allowed.has(report.siteId));
-        if (path === "/") return htmlPage(renderPage(reports, true, access.sites));
+        if (path === "/") return htmlPage(renderPage(env, reports, true, access.sites));
         if (path === "/api/reports") return json(reports);
         const site = scopedSite(path, access);
-        if (site) return htmlPage(renderPage(reports.filter((report) => report.siteId === site.id), true, access.sites, site));
+        if (site) return htmlPage(renderPage(env, reports.filter((report) => report.siteId === site.id), true, access.sites, site));
         return site === null ? siteNotFound() : new Response("Not found", { status: 404 });
       });
     }
     if (url.pathname === "/health") return json({ ok: true });
+    if (url.pathname === FONT_PATH) return fontResponse();
     if (!authorized(request, url, env)) {
       return new Response("Unauthorized", { status: 401 });
     }
@@ -55,7 +58,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/reports") {
       return json(await latestReports(env));
     }
-    if (request.method === "GET" && url.pathname === "/") return htmlPage(renderPage(await latestReports(env), false));
+    if (request.method === "GET" && url.pathname === "/") return htmlPage(renderPage(env, await latestReports(env), false));
     return new Response("Not found", { status: 404 });
   },
 };
@@ -98,28 +101,6 @@ function json(value, status = 200) {
 // other accounts see what belongs to the sites the app lets them see. Only
 // reading is offered on this host.
 
-const ADDON_PAGES = [
-  ["/addons/heatmap/", "ヒートマップ"],
-  ["/addons/weekly-report/", "週次レポート"],
-];
-
-/** The same site in an add-on: the app's /<locale>/app/<team>/<site> with "app" swapped for the add-on. */
-function sitePath(base, site) {
-  return `${base}${encodeURIComponent(site.teamSlug)}/${encodeURIComponent(site.slug)}`;
-}
-
-/**
- * Links between the app and the add-on pages, shown only on the app's host.
- * With a site, the links stay on that site.
- */
-function addonNav(current, site = null) {
-  const links = ADDON_PAGES.map(([base, label]) =>
-    base === current ? `<strong>${label}</strong>` : `<a href="${site ? sitePath(base, site) : base}">${label}</a>`,
-  );
-  links.unshift('<a href="/">Kusabist Insight</a>');
-  if (site) links.push(`<a href="${current}">すべてのサイト</a>`);
-  return `<nav class="lead" aria-label="Kusabist Insight">${links.join(" · ")}</nav>`;
-}
 
 /** The app's own rule for a site's name in its URLs (src/lib/dashboard/server.ts, getSiteSlug). */
 export function siteSlugOf(site) {
@@ -632,8 +613,6 @@ async function latestReports(env) {
 
 // ── Page ─────────────────────────────────────────────────────────────────
 
-const esc = (value) =>
-  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const num = (n) => Number(n || 0).toLocaleString("ja-JP");
 
@@ -668,7 +647,7 @@ function renderReport(report, scopedLink = "") {
         .map((line) => line.replace(/^\s*[-・*]\s*/, "").trim())
         .filter(Boolean)
         .map((line) => `<li>${esc(line)}</li>`)
-        .join("")}</ul><p class="ai">この所見は AI（${esc(report.model)}）が書きました。数字は集計した値です。</p>`
+        .join("")}</ul><p class="note">この所見は AI（${esc(report.model)}）が書きました。数字は集計した値です。</p>`
     : `<p class="empty">${esc(report.commentNote || "所見はありません。")}</p>`;
   return `<section>
 <h2>${esc(f.site.name)} <small>${esc(f.site.domain)}</small>${scopedLink}</h2>
@@ -684,33 +663,31 @@ function renderReport(report, scopedLink = "") {
 </section>`;
 }
 
-function renderPage(reports, sso, sites = [], site = null) {
+const PAGE_CSS = `
+.period{color:var(--muted);font-size:12px;margin:4px 0 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:14px}
+.stat{border:1px solid var(--line);background:var(--card);padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.stat span{font-size:12px;color:var(--muted)}.stat .up{color:var(--up)}.stat .down{color:var(--down)}.stat strong{font-size:24px;font-weight:600;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.comment{margin:0;padding:14px 16px 14px 32px;border:1px solid var(--line);background:var(--card);font-size:13px;line-height:1.9}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 24px}
+.cols th{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
+
+function renderPage(env, reports, sso, sites = [], site = null) {
   // In the list, each report links to its site's own page.
   const scopedLink = (report) => {
     const known = !site && sites.find((candidate) => candidate.id === report.siteId);
     return known ? ` <small><a href="${sitePath("/addons/weekly-report/", known)}">このサイトだけを開く</a></small>` : "";
   };
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>週次レポート - Kusabist Insight</title>
-<style>
-:root{--bg:#fff;--fg:#171717;--muted:#696969;--line:#e5e5e5;--brand:#01659e;--up:#03724f;--down:#c2272d;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#262626;--brand:#70bffe;--up:#3ad198;--down:#fe8b83}}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
-h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}a{color:var(--brand)}h2 small{color:var(--muted);margin-left:6px;font-weight:400;font-size:13px}
-h3{font-size:13px;color:var(--muted);font-weight:500;margin:20px 0 6px}
-section{border-top:1px solid var(--line);padding:28px 0}
-.period,.ai,.empty,.lead{color:var(--muted);font-size:13px;margin:2px 0}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:14px}
-.stat{border:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column}
-.stat span{font-size:12px;color:var(--muted)}.stat strong{font-size:22px;font-variant-numeric:tabular-nums}
-.up{color:var(--up)!important}.down{color:var(--down)!important}.flat{color:var(--muted)}
-.comment{margin:0;padding-left:20px}
-.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 28px}
-table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;font-weight:400;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:10px}tr{border-bottom:1px solid var(--line)}th,td{padding-top:5px;padding-bottom:5px}
-</style></head><body><main>
-<h1>週次レポート${site ? `：${esc(site.name)}` : ""}</h1>${sso ? addonNav("/addons/weekly-report/", site) : ""}<p class="lead">${sso ? "" : "Kusabist Insight · "}月曜の朝に、前の週（月〜日）をまとめます。</p>
-${reports.length ? reports.map((report) => renderReport(report, scopedLink(report))).join("") : '<section><p class="empty">まだレポートがありません。</p></section>'}
-</main></body></html>`;
+  return shellPage({
+    current: "/addons/weekly-report/",
+    sso,
+    site,
+    fontBase: sso ? env.SSO_PREFIX : "",
+    heading: "週次レポート",
+    lead: "月曜の朝に、前の週（月〜日）をまとめます。",
+    css: PAGE_CSS,
+    body: reports.length
+      ? reports.map((report) => renderReport(report, scopedLink(report))).join("")
+      : '<section><p class="empty">まだレポートがありません。</p></section>',
+  });
 }

@@ -108,7 +108,15 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 
 うしろに `<チーム>/<サイト>` を付けると、そのサイトの分だけが開きます。本体の URL（`/ja/app/<チーム>/<サイト>`）の `ja/app` を、`addons/<名前>` に読み替えた形です。
 
-`insight.kusabist.one/addons/<名前>*` は、それぞれのアドオンの Worker に届きます。本体のサイドバーの「アドオン」の欄から開けます。新しいアドオンにページを足すときは、本体の `dashboard-shell.tsx` の `addonLinks` に行を足し、同じ形の `routes`、`INSIGHT` のバインディング、`SSO_HOST`、`SSO_PREFIX` を `wrangler.toml` に入れ、`src/index.js` の `ADDON_PAGES` に行を足します（各アドオンに同じ一覧があります）。
+`insight.kusabist.one/addons/<名前>*` は、それぞれのアドオンの Worker に届きます。本体のサイドバーの「アドオン」の欄から開けます。新しいアドオンにページを足すときは、本体の `dashboard-shell.tsx` の `addonLinks` に行を足し、同じ形の `routes`、`INSIGHT` のバインディング、`SSO_HOST`、`SSO_PREFIX` を `wrangler.toml` に入れ、`shared/shell.js` の `ADDON_PAGES` に行を足します。
+
+### 見た目
+
+アドオンのページは、`shared/shell.js` の共通の枠（サイドバー、見出し、色、フォント）を使います。本体と同じに見えるように、本体の値をそのまま写してあります。写した元は、本体の `packages/ui/styles/tokens.css` と、`src/app/globals.css` の Kusabist の上書きです。本体の配色を変えたときは、`shared/shell.js` の `SHELL_CSS` の値も合わせて変えます。
+
+- フォントは、本体と同じ JetBrains Mono です（`shared/jetbrains-mono-latin.woff2`。ライセンスは `shared/jetbrains-mono-LICENSE.txt`）。各アドオンが `…/_font.woff2` で配ります。
+- 明るい・暗いの切り替えは、本体の設定に合わせます（本体と同じホストで開いたとき）。
+- 新しいアドオンのページも、`shellPage()` で作ります。サイドバーの並びは、`shared/shell.js` の `ADDON_PAGES` です。
 
 ## アドオンをデプロイする
 

@@ -25,6 +25,12 @@ type = "Text"
 globs = ["**/*.client.js"]
 fallthrough = false
 
+# The app's font, served to the add-on pages (shared/shell.js).
+[[rules]]
+type = "Data"
+globs = ["**/*.woff2"]
+fallthrough = false
+
 # No cron: the account's plan allows five cron triggers and they are in use.
 # Old data is deleted while collecting instead (see CLEANUP_CHANCE in src/index.js).
 [triggers]
