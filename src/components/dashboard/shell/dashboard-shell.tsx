@@ -35,6 +35,8 @@ import {
   RiArrowRightUpLine,
   RiDashboardLine,
   RiFeedbackLine,
+  RiFileChartLine,
+  RiFireLine,
   RiGithubLine,
   RiNotification3Line,
   RiSettings3Line,
@@ -90,6 +92,20 @@ import type {
   SidebarSite,
   TeamSectionNavItem,
 } from "./dashboard-shell/navigation";
+
+// Kusabist: the add-on pages are separate Workers served under /addons/ on this
+// host (see the addons branch), so they are plain links, not app routes, and
+// their labels live here instead of in the message catalogs.
+const ADDON_LABELS = {
+  en: { group: "Add-ons", heatmap: "Heatmap", weeklyReport: "Weekly report" },
+  ja: {
+    group: "アドオン",
+    heatmap: "ヒートマップ",
+    weeklyReport: "週次レポート",
+  },
+  zh: { group: "附加功能", heatmap: "热图", weeklyReport: "周报" },
+  "zh-tw": { group: "附加功能", heatmap: "熱圖", weeklyReport: "週報" },
+} as const;
 
 const sidebarTrailingIconClass =
   "absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground group-data-[collapsible=icon]:hidden";
@@ -308,6 +324,47 @@ export function DashboardShell({
       Icon: RiFeedbackLine,
     },
   ];
+  const addonLabels =
+    ADDON_LABELS[locale as keyof typeof ADDON_LABELS] ?? ADDON_LABELS.en;
+  // With a site open, the links stay on that site.
+  const addonSitePath =
+    hasActiveSite && liveActiveTeamSlug
+      ? `${encodeURIComponent(liveActiveTeamSlug)}/${encodeURIComponent(resolvedActiveSiteSlug)}`
+      : "";
+  const addonLinks = [
+    {
+      label: addonLabels.heatmap,
+      href: `/addons/heatmap/${addonSitePath}`,
+      Icon: RiFireLine,
+    },
+    {
+      label: addonLabels.weeklyReport,
+      href: `/addons/weekly-report/${addonSitePath}`,
+      Icon: RiFileChartLine,
+    },
+  ];
+  const addonMenu = (
+    <>
+      <hr className="mx-2 border-sidebar-border" />
+      <SidebarGroup>
+        <SidebarGroupLabel>{addonLabels.group}</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {addonLinks.map(({ label, href, Icon }) => (
+              <SidebarMenuItem key={href}>
+                <SidebarMenuButton asChild tooltip={label}>
+                  <a href={href}>
+                    <Icon />
+                    <span>{label}</span>
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </>
+  );
   const helpMenu = (
     <>
       <hr className="mx-2 border-sidebar-border" />
@@ -1018,6 +1075,7 @@ export function DashboardShell({
                           </SidebarGroup>
                         </>
                       ) : null}
+                      {addonMenu}
                       {helpMenu}
                     </>
                   ) : (
@@ -1096,6 +1154,7 @@ export function DashboardShell({
                             </SidebarGroup>
                           </>
                         )}
+                        {addonMenu}
                         {routeState.mode === "team" ? helpMenu : null}
                       </SidebarMenuStage>
                     </>
