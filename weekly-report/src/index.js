@@ -9,7 +9,11 @@
  * SSO: under SSO_HOST + SSO_PREFIX the report page opens for whoever is logged
  * in to the app as an administrator (read only).
  *
- * Bindings: AI (Workers AI), REPORTS (KV), INSIGHT (the app, for the login check)
+ * A site with heatmaps (the heatmap add-on, linked to the site) also gets that
+ * week's clicks and reading depth. A site without them gets the report as before.
+ *
+ * Bindings: AI (Workers AI), REPORTS (KV), INSIGHT (the app, for the login check),
+ *   HEATMAP (optional; the heatmap add-on's Summary entrypoint)
  * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL, SSO_HOST, SSO_PREFIX
  * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN,
  *   INSIGHT_API_KEY_<NAME> (optional; one more key per extra team),
@@ -22,6 +26,7 @@ import { FONT_PATH, esc, fontResponse, messagePage, shellPage, sitePath } from "
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REPORT_TTL_SECONDS = 400 * 24 * 60 * 60;
 const SMALL_SAMPLE_VISITORS = 50;
+const HEATMAP_PAGES = 8;
 
 export default {
   async scheduled(_event, env, ctx) {
@@ -218,6 +223,8 @@ export function weekRanges(now, offsetHours) {
     label: `${label(start)} 〜 ${label(end - DAY_MS)}`,
     previousLabel: `${label(prevStart)} 〜 ${label(start - DAY_MS)}`,
     weekStart: label(start),
+    // The same two weeks as whole days (inclusive), for data kept per day.
+    days: { from: label(start), to: label(end - DAY_MS), previousFrom: label(prevStart), previousTo: label(start - DAY_MS) },
   };
 }
 
@@ -300,6 +307,19 @@ async function collect(env, key, site, ranges) {
   return byId;
 }
 
+/**
+ * The site's heatmap numbers for the two weeks, or null when it has none. A
+ * failure here only leaves the heatmap part out: the report does not depend on it.
+ */
+async function heatmapOf(env, site, ranges) {
+  if (!env.HEATMAP) return null;
+  try {
+    return await env.HEATMAP.weekly({ siteId: site.id, ...ranges.days });
+  } catch {
+    return null;
+  }
+}
+
 // ── Facts: every number in the report is computed here ───────────────────
 
 export function changePercent(current, previous) {
@@ -321,7 +341,23 @@ function joinRows(currentItems, previousItems, key, metric, limit) {
   }));
 }
 
-export function buildFacts(site, ranges, data) {
+/** The heatmap part of the facts; undefined when there is nothing to report. */
+export function heatmapFacts(heat) {
+  if (!heat || !(heat.views || heat.clicks || heat.previousViews || heat.previousClicks)) return undefined;
+  return {
+    views: pair(heat.views, heat.previousViews),
+    clicks: pair(heat.clicks, heat.previousClicks),
+    pages: (heat.pages || []).slice(0, HEATMAP_PAGES).map((row) => ({
+      page: String(row.path ?? ""),
+      views: pair(row.views, row.previousViews),
+      clicks: pair(row.clicks, row.previousClicks),
+      reachedHalfPercent: row.reachedHalfPercent ?? null,
+      reachedEndPercent: row.reachedEndPercent ?? null,
+    })),
+  };
+}
+
+export function buildFacts(site, ranges, data, heat = null) {
   const cur = data.overview_cur || {};
   const prev = data.overview_prev || {};
   const rate = (value) => Math.round((Number(value) || 0) * 1000) / 10;
@@ -353,6 +389,8 @@ export function buildFacts(site, ranges, data) {
       8,
     ),
     smallSample: (Number(cur.visitors) || 0) < SMALL_SAMPLE_VISITORS,
+    // Left out of the JSON when the site has no heatmap numbers.
+    heatmap: heatmapFacts(heat),
   };
 }
 
@@ -366,6 +404,7 @@ const SYSTEM_PROMPT = `あなたは、ウェブサイトのアクセス解析の
 - events に contact_submit があれば、問い合わせの数として必ず触れる。
 - smallSample が true のときは、最初の行で、数が少ないので割合の変化は参考ていどだと断る。
 - 指標や流入の種類は日本語で書く（visitors=訪問者、sessions=セッション、views=表示回数、organic_search=検索、direct=直接、social=SNS、referral=他サイトからのリンク）。ページのパスとイベント名は、そのまま書く。
+- heatmap があるときは、1行だけ、ヒートマップの数字に触れる。表示の多いページの reachedEndPercent（最後まで読まれた割合）か、clicks（クリック）の変化を書く。reachedEndPercent が null のページには触れない。heatmap の views は、ヒートマップのタグが数えた表示回数で、totals の views とは数え方が違うので、2つを比べたり足したりしない。
 - 原因の推測や助言は書かない。最後の1行だけ、次に確かめるとよい点を1つ挙げてよい。
 - 箇条書きのほかには、前置きも見出しも書かない。`;
 
@@ -473,7 +512,7 @@ async function runAll(env, now) {
   }
   for (const { site, key, label } of sites) {
     try {
-      const facts = buildFacts(site, ranges, await collect(env, key, site, ranges));
+      const facts = buildFacts(site, ranges, await collect(env, key, site, ranges), await heatmapOf(env, site, ranges));
       const ai = await comment(env, facts);
       const report = {
         siteId: site.id,
@@ -485,7 +524,7 @@ async function runAll(env, now) {
       };
       await saveReport(env, site.id, ranges.weekStart, report);
       const webhooks = await notify(env, report, label);
-      results.push({ site: site.name, key: label, ok: true, comment: Boolean(ai.text), note: ai.note, webhooks });
+      results.push({ site: site.name, key: label, ok: true, comment: Boolean(ai.text), note: ai.note, heatmap: Boolean(facts.heatmap), webhooks });
     } catch (error) {
       results.push({ site: site.name, key: label, ok: false, error: String(error?.message || error).slice(0, 300) });
     }
@@ -507,6 +546,13 @@ async function runSample(env, model, sendWebhook = false, team = "default") {
     referrers_cur: { items: [{ referrer: "google.com", visitors: 180 }, { referrer: "x.com", visitors: 66 }] },
     events_cur: { cards: { event: { name: [{ label: "cta_click", sessions: 58 }, { label: "contact_submit", sessions: 9 }] } } },
     events_prev: { cards: { event: { name: [{ label: "cta_click", sessions: 41 }, { label: "contact_submit", sessions: 4 }] } } },
+  }, {
+    views: 1190, previousViews: 844, clicks: 356, previousClicks: 251,
+    pages: [
+      { path: "/", views: 566, previousViews: 508, clicks: 214, previousClicks: 172, reachedHalfPercent: 62, reachedEndPercent: 31 },
+      { path: "/news/why-kusabi", views: 301, previousViews: 88, clicks: 97, previousClicks: 43, reachedHalfPercent: 78, reachedEndPercent: 54 },
+      { path: "/privacy", views: 40, previousViews: 35, clicks: 6, previousClicks: 8, reachedHalfPercent: 45, reachedEndPercent: 22 },
+    ],
   });
   const ai = await comment(env, facts, model);
   const report = { siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note };
@@ -530,6 +576,12 @@ export function reportText(report, bold = (s) => s) {
     `訪問者 ${n(t.visitors.current)}（${signed(t.visitors.changePercent)}） / セッション ${n(t.sessions.current)}（${signed(t.sessions.changePercent)}） / 表示回数 ${n(t.views.current)}（${signed(t.views.changePercent)}）`,
     `直帰率 ${t.bounceRatePercent.current}%（前週 ${t.bounceRatePercent.previous}%） / 平均滞在 ${n(t.avgDurationSeconds.current)}秒（前週 ${n(t.avgDurationSeconds.previous)}秒）`,
   ];
+  if (f.heatmap) {
+    const h = f.heatmap;
+    lines.push(`ヒートマップ：表示 ${n(h.views.current)}（${signed(h.views.changePercent)}） / クリック ${n(h.clicks.current)}（${signed(h.clicks.changePercent)}）`);
+    const read = h.pages.filter((row) => row.reachedEndPercent !== null).slice(0, 3);
+    if (read.length) lines.push(`最後まで読まれた割合：${read.map((row) => `${row.page} ${row.reachedEndPercent}%`).join(" / ")}`);
+  }
   if (report.comment) {
     lines.push("");
     for (const line of report.comment.split("\n")) {
@@ -635,6 +687,21 @@ function rows(items, unit) {
     .join("")}</tbody></table>`;
 }
 
+/** Clicks and reading depth per page; nothing for a report without heatmap numbers. */
+function heatmapSection(heat) {
+  if (!heat) return "";
+  const percent = (value) => (value === null || value === undefined ? '<span class="flat">—</span>' : `${value}%`);
+  const body = heat.pages
+    .map(
+      (row) =>
+        `<tr><th>${esc(row.page)}</th><td>${num(row.views.current)} ${change(row.views.changePercent)}</td><td>${num(row.clicks.current)} ${change(row.clicks.changePercent)}</td><td>${percent(row.reachedHalfPercent)}</td><td>${percent(row.reachedEndPercent)}</td></tr>`,
+    )
+    .join("");
+  return `<h3>ヒートマップ（表示 ${num(heat.views.current)} ${change(heat.views.changePercent)}、クリック ${num(heat.clicks.current)} ${change(heat.clicks.changePercent)}）</h3>
+<div class="heat"><table><thead><tr><th>ページ</th><td>表示</td><td>クリック</td><td>半分まで</td><td>最後まで</td></tr></thead><tbody>${body}</tbody></table></div>
+<p class="note">ヒートマップのタグが数えた値です。上の「ページビュー」とは数え方が違います。「半分まで」「最後まで」は、そこまでスクロールした表示の割合です。</p>`;
+}
+
 function renderReport(report, scopedLink = "") {
   const f = report.facts;
   const t = f.totals;
@@ -661,6 +728,7 @@ function renderReport(report, scopedLink = "") {
 <div><h3>リンク元（訪問者）</h3>${rows(f.referrers, "")}</div>
 <div><h3>イベント（セッション）</h3>${rows(f.events, "")}</div>
 </div>
+${heatmapSection(f.heatmap)}
 </section>`;
 }
 
@@ -671,7 +739,8 @@ const PAGE_CSS = `
 .stat span{font-size:12px;color:var(--muted)}.stat .up{color:var(--up)}.stat .down{color:var(--down)}.stat strong{font-size:24px;font-weight:600;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
 .comment{margin:0;padding:14px 16px 14px 32px;border:1px solid var(--line);background:var(--card);font-size:13px;line-height:1.9}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 24px}
-.cols th{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
+.cols th{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.heat{overflow-x:auto}.heat thead td{color:var(--muted)}.heat th{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
 
 function renderPage(env, reports, sso, sites = [], site = null) {
   // In the list, each report links to its site's own page.

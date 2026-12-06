@@ -53,7 +53,7 @@ for s in d.get("sites", []):
     if not s.get("ok"):
         print("  NG  [%s] %s: %s" % (s.get("key"), name, s.get("error"))); continue
     hooks = ", ".join("%s→%s %s" % (w.get("kind", "?"), w.get("to"), "OK" if w.get("ok") else "失敗") for w in s.get("webhooks") or []) or "送信なし"
-    print("  OK  [%s] %s / 所見: %s / Webhook: %s" % (s.get("key"), name, "あり" if s.get("comment") else (s.get("note") or "なし"), hooks))
+    print("  OK  [%s] %s / 所見: %s / ヒートマップ: %s / Webhook: %s" % (s.get("key"), name, "あり" if s.get("comment") else (s.get("note") or "なし"), "あり" if s.get("heatmap") else "なし", hooks))
 sys.exit(0 if d.get("ok") else 1)'
 }
 

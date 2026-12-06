@@ -23,6 +23,13 @@ fallthrough = false
 binding = "INSIGHT"
 service = "insightflare"
 
+# The heatmap add-on, for the week's clicks and reading depth. "Summary" is an
+# entrypoint that only a binding like this one can call (heatmap/src/index.js).
+[[services]]
+binding = "HEATMAP"
+service = "insight-heatmap"
+entrypoint = "Summary"
+
 # Mondays 09:00 JST (cron is in UTC)
 [triggers]
 crons = ["0 0 * * MON"]

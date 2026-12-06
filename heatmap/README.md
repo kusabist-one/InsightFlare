@@ -1,6 +1,6 @@
 # heatmap
 
-ページのどこが押されたかと、どこまでスクロールされたかを集めて、ページの上に重ねて見せる Worker です。本体（`production` ブランチ）とは独立していて、本体のデータベースも API も使いません。
+ページのどこが押されたかと、どこまでスクロールされたかを集めて、ページの上に重ねて見せる Worker です。本体（`production` ブランチ）とは独立していて、本体のデータベースも API も使いません。本体のサイトにひも付けたホストの数字は、週次レポートにも入ります（[../weekly-report/README.md](../weekly-report/README.md)）。
 
 - Worker 名：`insight-heatmap`（`https://insight-heatmap.kusabist.workers.dev`）
 - 保存先：D1 `insight-heatmap`
@@ -95,6 +95,7 @@ Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウン�
 | `POST /login`、`GET /logout` | ログインとログアウト | — |
 | `GET /api/pages` | ページの一覧 | ログイン |
 | `/api/sites` | サイトの登録と削除（`heatmap.sh` が使います） | `VIEW_TOKEN` そのもの |
+| `Summary`（URL はありません） | 本体のサイト1つの、1週間とその前の週の合計。週次レポートが使います | 同じアカウントの Worker からのサービスバインディングだけ |
 
 - ダッシュボードのリンクは、`https://<ホスト><パス>#ih=<期限>.<署名>` の形です。タグは、この `#ih=` があると、記録をやめて `v.js` を読み込みます。署名は、ホストと期限を `VIEW_TOKEN` で署名したものです。ほかのサイトの記録は読めません。
 - クリックは、押された要素を基準に保存します。そのため、窓の幅が違っても、要素のある場所に重なります。ページを作り変えて要素がなくなると、その分は「今のページにない場所」として数だけを表示します。
