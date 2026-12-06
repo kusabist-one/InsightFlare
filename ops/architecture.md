@@ -270,7 +270,7 @@ flowchart LR
 | ブランチ | 手元のフォルダ | デプロイ |
 | --- | --- | --- |
 | `main` | — | しない |
-| `production` | `02-Analytics/InsightFlare` | `insight-addons/ops/deploy.sh`（D1 の復元ポイントを記録してから、マイグレーション、デプロイ） |
+| `production`（既定のブランチ） | `02-Analytics/InsightFlare` | `insight-addons/ops/deploy.sh`（D1 の復元ポイントを記録してから、マイグレーション、デプロイ） |
 | `addons` | `02-Analytics/insight-addons` | `insight-addons/ops/deploy-addon.sh <フォルダ>` |
 
 - デプロイは、すべて手元から行います。自動のデプロイ（CI）はありません。

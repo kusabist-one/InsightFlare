@@ -25,7 +25,7 @@
 
 - `main`：上流の `main` と同じ内容です。ここには何もコミットしません。
 - `addons`：本体と履歴を共有しないブランチです。運用のスクリプトと、本体の API を使う追加の Worker を置きます。`main` や `production` とはマージしません。
-- `production`：デプロイしている内容です。上流との差は、次の8つの変更です。
+- `production`：デプロイしている内容です。GitHub の既定のブランチで、リポジトリを開くと、このブランチの README が出ます。上流との差は、次の8つの変更です。
   - 設定：`wrangler.toml`（D1 と KV の ID、ドメイン、上流への診断の送信を止める変数）
   - 名前：「Kusabist Insight」への変更（`src/lib/constants.ts`、`public/site.webmanifest`、`src/i18n/*.yaml`）
   - 配色：`src/app/globals.css` の末尾に足した上書きのブロック（ロゴのグラデーションの青）
