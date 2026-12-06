@@ -7,7 +7,10 @@
  *
  * Public:   GET /h.js (tag), POST /c (collect), GET /v.js (viewer script),
  *           GET /api/view (viewer data; needs a signed link for that site)
- * Private:  GET / (dashboard), /api/sites  — need VIEW_TOKEN
+ * Private:  GET / (dashboard), /api/pages, /api/sites — need VIEW_TOKEN, either
+ *           typed once on the login page (kept in a cookie on this host for 30
+ *           days) or sent as a bearer token. The cookie is only for this
+ *           dashboard; measured sites never get one.
  *
  * Bindings: DB (D1)   Vars: TIME_ZONE_OFFSET_HOURS, RETENTION_DAYS
  * Secrets:  VIEW_TOKEN
@@ -18,6 +21,8 @@ import VIEWER from "./viewer.client.js";
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CLICKS_PER_REQUEST = 50;
 const VIEW_LINK_SECONDS = 12 * 60 * 60;
+const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_COOKIE = "ih_session";
 const SITE_CACHE_MS = 60 * 1000;
 // There is no cron trigger to spare, so about one beacon in 500 also deletes
 // data older than RETENTION_DAYS. The delete is cheap when nothing is old.
@@ -35,7 +40,22 @@ export default {
     if (request.method === "POST" && pathname === "/c") return collect(request, env, ctx);
     if (pathname === "/api/view") return view(request, env, url);
 
-    if (!authorized(request, url, env)) return new Response("Unauthorized", { status: 401 });
+    if (pathname === "/login" && request.method === "POST") return login(request, env);
+    if (pathname === "/logout") return redirect("/", sessionCookie("", 0));
+
+    const access = await accessOf(request, url, env);
+    if (!access) {
+      // A person opening the dashboard gets the login page; a script gets a plain 401.
+      if (request.method === "GET" && pathname === "/") return loginPage();
+      return new Response("Unauthorized", { status: 401 });
+    }
+    // Opened with ?token= (heatmap.sh open): keep the login and drop the token from the address bar.
+    if (access === "query" && request.method === "GET" && pathname === "/") {
+      return redirect("/", sessionCookie(await sessionValue(env), SESSION_SECONDS));
+    }
+    // The cookie only reads. Changing sites needs the token itself, so that
+    // another web page cannot make this browser do it.
+    if (access === "cookie" && request.method !== "GET") return new Response("Forbidden", { status: 403 });
     if (pathname === "/api/sites") return sites(request, env, url);
     if (request.method === "GET" && pathname === "/api/pages") return json(await pageList(env, url));
     if (request.method === "GET" && pathname === "/") {
@@ -71,12 +91,84 @@ function script(source, url) {
   });
 }
 
-function authorized(request, url, env) {
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** How the request proved itself: "bearer", "query", "cookie", or null. */
+async function accessOf(request, url, env) {
   const expected = env.VIEW_TOKEN;
-  if (!expected) return false;
+  if (!expected) return null;
   const header = request.headers.get("authorization") || "";
-  const given = header.startsWith("Bearer ") ? header.slice(7) : url.searchParams.get("token") || "";
-  return given.length === expected.length && given === expected;
+  if (header.startsWith("Bearer ")) return sameText(header.slice(7), expected) ? "bearer" : null;
+  const query = url.searchParams.get("token");
+  if (query) return sameText(query, expected) ? "query" : null;
+  const cookie = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(request.headers.get("cookie") || "");
+  return cookie && (await validSession(env, cookie[1])) ? "cookie" : null;
+}
+
+// ── Login ────────────────────────────────────────────────────────────────
+
+async function hmacHex(secret, message) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A session is "expiry.signature"; changing VIEW_TOKEN ends every session. */
+export async function sessionValue(env, now = Date.now()) {
+  const expires = Math.floor(now / 1000) + SESSION_SECONDS;
+  return `${expires}.${await hmacHex(env.VIEW_TOKEN, `session|${expires}`)}`;
+}
+
+export async function validSession(env, value, now = Date.now()) {
+  const match = /^(\d{1,12})\.([0-9a-f]{64})$/.exec(String(value || ""));
+  if (!match || !env.VIEW_TOKEN || Number(match[1]) < now / 1000) return false;
+  return sameText(await hmacHex(env.VIEW_TOKEN, `session|${match[1]}`), match[2]);
+}
+
+function sessionCookie(value, maxAge) {
+  return `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function redirect(location, cookie) {
+  return new Response(null, { status: 303, headers: { location, "set-cookie": cookie, "cache-control": "no-store" } });
+}
+
+async function login(request, env) {
+  const form = await request.formData().catch(() => null);
+  const given = String(form?.get("password") || "").trim();
+  if (!env.VIEW_TOKEN || !sameText(given, env.VIEW_TOKEN)) return loginPage(true);
+  return redirect("/", sessionCookie(await sessionValue(env), SESSION_SECONDS));
+}
+
+function loginPage(failed = false) {
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>ログイン - ヒートマップ - Kusabist Insight</title>
+<style>
+:root{--bg:#fff;--fg:#171717;--muted:#696969;--line:#d4d4d4;--brand:#01659e;--on:#fff;--err:#c2272d;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#404040;--brand:#4aacf3;--on:#04121c;--err:#fe8b83}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+form{width:min(360px,calc(100vw - 32px));display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;margin:0;color:var(--brand)}p{margin:0;color:var(--muted);font-size:13px}.err{color:var(--err)}
+label{font-size:13px}input{font:inherit;width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+button{font:inherit;font-weight:600;padding:9px 11px;border:0;border-radius:6px;background:var(--brand);color:var(--on);cursor:pointer}
+input:focus-visible,button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+</style></head><body><form method="post" action="/login">
+<h1>ヒートマップ</h1><p>Kusabist Insight · 合言葉を入れると、このブラウザで 30 日間開けます。</p>
+${failed ? '<p class="err" role="alert">合言葉が違います。</p>' : ""}
+<input type="text" name="username" value="insight-heatmap" autocomplete="username" hidden>
+<label>合言葉<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<button type="submit">開く</button>
+</form></body></html>`;
+  return new Response(html, {
+    status: failed ? 401 : 200,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "x-frame-options": "DENY" },
+  });
 }
 
 /** Day in the reporting time zone, as YYYY-MM-DD. */
@@ -382,7 +474,7 @@ thead td,thead th{color:var(--muted);font-size:12px;vertical-align:bottom}tr{bor
 a{color:var(--brand)}
 </style></head><body><main>
 <h1>ヒートマップ</h1>
-<p class="lead">Kusabist Insight · 直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
+<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a> · 直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
 <p class="lead">窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。</p>
 ${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : '<section><p class="empty">サイトが登録されていません。heatmap.sh add-site で登録します。</p></section>'}
 </main></body></html>`;

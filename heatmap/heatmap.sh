@@ -90,7 +90,7 @@ tag)
   echo "<script src=\"$WORKER_URL/h.js\" defer></script>"
   ;;
 open)
-  # The page takes the token in the URL, so the address stays out of the terminal.
+  # Logs this browser in for 30 days; the Worker then drops the token from the address.
   open "$WORKER_URL/?token=$(view_token)"
   ;;
 help | -h | --help)
