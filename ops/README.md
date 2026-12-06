@@ -23,12 +23,13 @@
 
 - `main`：上流の `main` と同じ内容です。ここには何もコミットしません。
 - `addons`：本体と履歴を共有しないブランチです。運用のスクリプトと、本体の API を使う追加の Worker を置きます。`main` や `production` とはマージしません。
-- `production`：デプロイしている内容です。上流との差は、次の5つの変更です。
+- `production`：デプロイしている内容です。上流との差は、次の6つの変更です。
   - 設定：`wrangler.toml`（D1 と KV の ID、ドメイン、上流への診断の送信を止める変数）
   - 名前：「Kusabist Insight」への変更（`src/lib/constants.ts`、`public/site.webmanifest`、`src/i18n/*.yaml`）
   - 配色：`src/app/globals.css` の末尾に足した上書きのブロック（ロゴのグラデーションの青）
   - アイコン：`public/` のファビコンとアプリのアイコン（Kusabist のロゴマーク）
   - 上流からの切り離し：ヘルプ、フィードバック、エラー報告、security.txt のリンク先を Kusabist に変え、上流の資料、デモ、デプロイのサービスへのリンクを外し、「バージョン更新」と「問題の自動フィードバック」（もとの「パフォーマンスレポート」）の画面を隠し、通知メールの文面の名前を変え、`README.md` を書き換えたもの
+  - アドオンへのリンク：サイドバーに「アドオン」の欄（ヒートマップ、週次レポート）を足したもの。変えたのは `src/components/dashboard/shell/dashboard-shell.tsx` だけです。リンク先は `/addons/…` で、サイトを開いているときは、そのサイトのページに移ります。表示する文字は、翻訳のファイルではなく、このファイルの中の `ADDON_LABELS` にあります
 
 これ以外に、ソースコードは変えません。挙動を変えたいときは、ダッシュボードの設定か、計測する側のサイトで対応します。
 
@@ -43,7 +44,7 @@
 差分が増えたので、上流の取り込みで衝突することがあります。起きやすい順に並べます。
 
 - `src/i18n/*.yaml`：上流の側を採ってから、その行の `InsightFlare` を `Kusabist Insight` に直します。「バージョン更新」「パフォーマンスレポート」と `InsightFlare Deploy` の行は、上流のままにします。
-- `src/components/dashboard/shell/dashboard-shell.tsx`、`src/components/dashboard/workspace/workspace-onboarding.tsx`：ヘルプと初回の案内のリンクです。上流の側を採ってから、`insightflare.net` と `RavelloH/InsightFlare` へのリンクを外すか、Kusabist のものに直します。
+- `src/components/dashboard/shell/dashboard-shell.tsx`、`src/components/dashboard/workspace/workspace-onboarding.tsx`：ヘルプと初回の案内のリンクです。`dashboard-shell.tsx` には、アドオンへのリンク（`ADDON_LABELS`、`addonMenu`）もあります。衝突したら、上流の側を採ってから、この2つを足し直し、`{addonMenu}` を2か所（`{helpMenu}` の直前）に戻します。上流の側を採ってから、`insightflare.net` と `RavelloH/InsightFlare` へのリンクを外すか、Kusabist のものに直します。
 - 取り込んだあとに、次で上流へのリンクが増えていないかを確かめます。残ってよいのは、`release-index.ts`、`performance-report/sender.ts`、`frame-policy.ts`、`version-updates.tsx` だけです。
 
 ```bash
@@ -107,7 +108,7 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 
 うしろに `<チーム>/<サイト>` を付けると、そのサイトの分だけが開きます。本体の URL（`/ja/app/<チーム>/<サイト>`）の `ja/app` を、`addons/<名前>` に読み替えた形です。
 
-`insight.kusabist.one/addons/<名前>*` は、それぞれのアドオンの Worker に届きます。本体の画面には、これらへのリンクはありません（本体のコードを変えないためです）。ブックマークしておきます。新しいアドオンにページを足すときは、同じ形の `routes`、`INSIGHT` のバインディング、`SSO_HOST`、`SSO_PREFIX` を `wrangler.toml` に入れ、`src/index.js` の `ADDON_PAGES` に行を足します（各アドオンに同じ一覧があります）。
+`insight.kusabist.one/addons/<名前>*` は、それぞれのアドオンの Worker に届きます。本体のサイドバーの「アドオン」の欄から開けます。新しいアドオンにページを足すときは、本体の `dashboard-shell.tsx` の `addonLinks` に行を足し、同じ形の `routes`、`INSIGHT` のバインディング、`SSO_HOST`、`SSO_PREFIX` を `wrangler.toml` に入れ、`src/index.js` の `ADDON_PAGES` に行を足します（各アドオンに同じ一覧があります）。
 
 ## アドオンをデプロイする
 
