@@ -13,8 +13,16 @@ InsightFlare の説明は、`.github/readme/` に元のまま残してありま�
 
 ## ブランチ
 
-- `main`：InsightFlare の `main` と同じ内容です。
-- `production`：Kusabist Insight として動かしている内容です。
+- `production`：Kusabist Insight として動かしている内容です。既定のブランチです。
+- `main`：InsightFlare の `main` と同じ内容です。上流の更新を取り込むためのもので、ここには何もコミットしません。
+- [`addons`](https://github.com/kusabist-one/kusabist-insight/tree/addons)：本体に手を入れずに機能を足すアドオン（ヒートマップ、週次レポート、メニューの表示）と、運用のスクリプトです。本体とは履歴を共有しません。
+
+## 資料
+
+- [構成図](https://github.com/kusabist-one/kusabist-insight/blob/addons/ops/architecture.md)：部品と、そのつながり
+- [画像集](https://github.com/kusabist-one/kusabist-insight/tree/addons/gallery)：動いているようす（数字は見本です）
+- [運用メモ](https://github.com/kusabist-one/kusabist-insight/blob/addons/ops/README.md)：デプロイ、上流の更新の取り込み
+- [イベント計測の実装指示書](https://github.com/kusabist-one/kusabist-insight/blob/addons/ops/event-tracking-guide.md)：サイトにタグを入れる手順
 
 ## お問い合わせ
 
