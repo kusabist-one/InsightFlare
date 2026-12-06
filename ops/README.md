@@ -23,7 +23,7 @@
 
 - `main`：上流の `main` と同じ内容です。ここには何もコミットしません。
 - `addons`：本体と履歴を共有しないブランチです。運用のスクリプトと、本体の API を使う追加の Worker を置きます。`main` や `production` とはマージしません。
-- `production`：デプロイしている内容です。上流との差は、次の7つの変更です。
+- `production`：デプロイしている内容です。上流との差は、次の8つの変更です。
   - 設定：`wrangler.toml`（D1 と KV の ID、ドメイン、上流への診断の送信を止める変数）
   - 名前：「Kusabist Insight」への変更（`src/lib/constants.ts`、`public/site.webmanifest`、`src/i18n/*.yaml`）
   - 配色：`src/app/globals.css` の末尾に足した上書きのブロック（ロゴのグラデーションの青）
@@ -31,6 +31,7 @@
   - 上流からの切り離し：ヘルプ、フィードバック、エラー報告、security.txt のリンク先を Kusabist に変え、上流の資料、デモ、デプロイのサービスへのリンクを外し、「バージョン更新」と「問題の自動フィードバック」（もとの「パフォーマンスレポート」）の画面を隠し、通知メールの文面の名前を変え、`README.md` を書き換えたもの
   - アドオンへのリンク：サイドバーに「アドオン」の欄（ヒートマップ、週次レポート）を足したもの。変えたのは `src/components/dashboard/shell/dashboard-shell.tsx` だけです。リンク先は `/addons/…` で、サイトを開いているときは、そのサイトのページに移ります。表示する文字は、翻訳のファイルではなく、このファイルの中の `ADDON_LABELS` にあります
   - ログインのあとの戻り先：ログインしていない人がアドオンのページを開くと、本体のログイン画面に移り、ログインすると元のページに戻ります。本体のルーターの外にあるページなので、戻り先が `/addons/` で始まるときだけ、ページを読み込み直して移動します。変えたのは `src/components/auth/login-form.tsx` の数行です
+  - メニューの絞り込み：サイトごとに選んだページだけを、サイドバーに並べるもの。変えたのは、アドオンへのリンクと同じ `dashboard-shell.tsx` だけです。どのページを外すかは、アドオンの `sidebar`（[../sidebar/README.md](../sidebar/README.md)）に問い合わせます。答えがないときは、すべてのページを並べます。管理者には、「アドオン」の欄に「メニューの表示」のリンクも出ます
 
 これ以外に、ソースコードは変えません。挙動を変えたいときは、ダッシュボードの設定か、計測する側のサイトで対応します。
 
@@ -45,7 +46,7 @@
 差分が増えたので、上流の取り込みで衝突することがあります。起きやすい順に並べます。
 
 - `src/i18n/*.yaml`：上流の側を採ってから、その行の `InsightFlare` を `Kusabist Insight` に直します。「バージョン更新」「パフォーマンスレポート」と `InsightFlare Deploy` の行は、上流のままにします。
-- `src/components/dashboard/shell/dashboard-shell.tsx`、`src/components/dashboard/workspace/workspace-onboarding.tsx`：ヘルプと初回の案内のリンクです。`dashboard-shell.tsx` には、アドオンへのリンク（`ADDON_LABELS`、`addonMenu`）もあります。衝突したら、上流の側を採ってから、この2つを足し直し、`{addonMenu}` を2か所（`{helpMenu}` の直前）に戻します。上流の側を採ってから、`insightflare.net` と `RavelloH/InsightFlare` へのリンクを外すか、Kusabist のものに直します。
+- `src/components/dashboard/shell/dashboard-shell.tsx`、`src/components/dashboard/workspace/workspace-onboarding.tsx`：ヘルプと初回の案内のリンクです。`dashboard-shell.tsx` には、アドオンへのリンク（`ADDON_LABELS`、`addonMenu`）もあります。衝突したら、上流の側を採ってから、この2つを足し直し、`{addonMenu}` を2か所（`{helpMenu}` の直前）に戻します。メニューの絞り込みも、このファイルにあります。足し直すのは、`useAddonHiddenSections` の関数、`react` からの `useState` の読み込み、アイコンの `RiListSettingsLine` の読み込み、`hiddenSections` で絞る2か所（ページの一覧と `addonLinks`）です。ページの一覧は、上流の `analyticsSections` を `allAnalyticsSections` という名前に変え、そのすぐ下で、絞ったものを `analyticsSections` として作り直しています。上流がページを増やしたら、`sidebar/src/index.js` の `ITEMS` にも足します。足すまでは、そのページは外せないだけで、表示はされます。上流の側を採ってから、`insightflare.net` と `RavelloH/InsightFlare` へのリンクを外すか、Kusabist のものに直します。
 - 取り込んだあとに、次で上流へのリンクが増えていないかを確かめます。残ってよいのは、`release-index.ts`、`performance-report/sender.ts`、`frame-policy.ts`、`version-updates.tsx` だけです。
 
 ```bash

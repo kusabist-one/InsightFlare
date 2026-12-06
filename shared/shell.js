@@ -35,6 +35,13 @@ export const ADDON_PAGES = [
     label: "週次レポート",
     icon: '<path d="M11 7h2v10h-2V7Zm4 4h2v6h-2v-6Zm-8 2h2v4H7v-4Zm8-9H5v16h14V8h-4V4ZM3 2.992C3 2.444 3.447 2 3.999 2H16l5 5v13.993A1 1 0 0 1 20.007 22H3.993A1 1 0 0 1 3 21.008V2.992Z"/>',
   },
+  {
+    // Only shown to administrators (shellPage's `admin`): it changes what others see.
+    base: "/addons/sidebar/",
+    label: "メニューの表示",
+    admin: true,
+    icon: '<path d="M3 4h18v2H3V4Zm0 7h12v2H3v-2Zm0 7h18v2H3v-2Zm15.5-9.5L22 12l-3.5 3.5V8.5Z"/>',
+  },
 ];
 
 /** The same site in an add-on: the app's /<locale>/app/<team>/<site> with "app" swapped for the add-on. */
@@ -164,13 +171,15 @@ const EXIT_ICON = '<path d="M5 22a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1
  *   site     the site the page is about, or null for the list of all sites
  *   fontBase where this Worker answers FONT_PATH ("" or the add-on's prefix)
  *   logout   outside the app's host: whether this Worker has a /logout to offer
+ *   admin    true when the visitor is an administrator: also links the pages marked `admin`
  */
-export function shellPage({ current, sso, site = null, fontBase = "", logout = false, heading, lead = "", body, css = "" }) {
+export function shellPage({ current, sso, site = null, fontBase = "", logout = false, admin = false, heading, lead = "", body, css = "" }) {
   const self = ADDON_PAGES.find((page) => page.base === current);
   const items = [];
   if (sso) {
     items.push(`<a class="item" href="/">${svg(BACK_ICON)}<span>Kusabist Insight へ戻る</span></a>`, "<hr>", '<div class="group">アドオン</div>');
     for (const page of ADDON_PAGES) {
+      if (page.admin && !admin) continue;
       items.push(
         `<a class="item" href="${site ? sitePath(page.base, site) : page.base}"${page.base === current ? ' aria-current="page"' : ""}>${svg(page.icon)}<span>${page.label}</span></a>`,
       );

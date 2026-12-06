@@ -5,7 +5,8 @@
 - `ops/`：本体をデプロイ、更新するスクリプトと、運用のメモ（[ops/README.md](ops/README.md)）
 - `weekly-report/`：週に一度、数字をまとめて Workers AI に所見を書かせ、Webhook に送る Worker（[weekly-report/README.md](weekly-report/README.md)）
 - `heatmap/`：クリックの位置とスクロールの深さを集めて、ページに重ねて見せる Worker（[heatmap/README.md](heatmap/README.md)）
-- `shared/`：アドオンのページの共通の枠（本体と同じ見た目にするためのもの）と、フォント
+- `sidebar/`：本体のサイドバーに並べるページを、サイトごとに選ぶ Worker（[sidebar/README.md](sidebar/README.md)）
+- `shared/`：アドオンのページの共通の枠（本体と同じ見た目にするためのもの）、本体のログインを確かめる処理、フォント
 
 本体の API を使う追加の Worker は、1つの Worker を1つのフォルダに置きます。
 

@@ -1,0 +1,35 @@
+name = "insight-sidebar"
+main = "src/index.js"
+compatibility_date = "2026-03-01"
+workers_dev = true
+preview_urls = false
+
+# Read by ops/deploy-addon.sh and ops/status.sh
+# ops:health = https://insight-sidebar.kusabist.workers.dev/health
+
+# Everything is served under the app's own host, where the app's login cookie
+# reaches it (shared/sso.js). workers.dev only answers /health.
+routes = [{ pattern = "insight.kusabist.one/addons/sidebar*", zone_name = "kusabist.one" }]
+
+# Asks the app whether the visitor is logged in.
+[[services]]
+binding = "INSIGHT"
+service = "insightflare"
+
+# The app's font, served to the add-on pages (shared/shell.js).
+[[rules]]
+type = "Data"
+globs = ["**/*.woff2"]
+fallthrough = false
+
+[vars]
+SSO_HOST = "insight.kusabist.one"
+SSO_PREFIX = "/addons/sidebar"
+
+# One entry per site: the pages its sidebar leaves out. There is no id here: the
+# first deploy creates the namespace, and later deploys keep using it.
+[[kv_namespaces]]
+binding = "SETTINGS"
+
+[observability.logs]
+enabled = true
