@@ -4,6 +4,8 @@
 
 ## 構成
 
+全体の構成図と、部品どうしのつながりは、[architecture.md](architecture.md) にあります。
+
 | 項目 | 値 |
 | --- | --- |
 | URL | `https://insight.kusabist.one` |
