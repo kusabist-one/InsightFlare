@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import { AutoResizer } from "@insightflare/ui/auto-resizer";
 import { AutoTransition } from "@insightflare/ui/auto-transition";
 import {
@@ -38,6 +44,7 @@ import {
   RiFileChartLine,
   RiFireLine,
   RiGithubLine,
+  RiListSettingsLine,
   RiNotification3Line,
   RiSettings3Line,
 } from "@remixicon/react";
@@ -97,15 +104,80 @@ import type {
 // host (see the addons branch), so they are plain links, not app routes, and
 // their labels live here instead of in the message catalogs.
 const ADDON_LABELS = {
-  en: { group: "Add-ons", heatmap: "Heatmap", weeklyReport: "Weekly report" },
+  en: {
+    group: "Add-ons",
+    heatmap: "Heatmap",
+    weeklyReport: "Weekly report",
+    sidebar: "Menu items",
+  },
   ja: {
     group: "アドオン",
     heatmap: "ヒートマップ",
     weeklyReport: "週次レポート",
+    sidebar: "メニューの表示",
   },
-  zh: { group: "附加功能", heatmap: "热图", weeklyReport: "周报" },
-  "zh-tw": { group: "附加功能", heatmap: "熱圖", weeklyReport: "週報" },
+  zh: {
+    group: "附加功能",
+    heatmap: "热图",
+    weeklyReport: "周报",
+    sidebar: "菜单显示",
+  },
+  "zh-tw": {
+    group: "附加功能",
+    heatmap: "熱圖",
+    weeklyReport: "週報",
+    sidebar: "選單顯示",
+  },
 } as const;
+
+// Kusabist: an administrator chooses, per site, which pages the sidebar lists
+// (the "sidebar" add-on on the addons branch). This asks that add-on which
+// pages to leave out. Until it answers, and whenever it cannot, every page is
+// listed. The last answer is kept in the browser so that the next visit starts
+// from it. A page left out still opens from its URL.
+function useAddonHiddenSections(
+  teamSlug: string,
+  siteSlug: string,
+): ReadonlySet<string> {
+  const site = teamSlug && siteSlug ? `${teamSlug}/${siteSlug}` : "";
+  const [answer, setAnswer] = useState({ site: "", keys: "" });
+  useEffect(() => {
+    if (!site) return;
+    const storageKey = `kusabist-sidebar-hidden:${site}`;
+    const controller = new AbortController();
+    const use = (keys: string) => setAnswer({ site, keys });
+    try {
+      use(window.localStorage.getItem(storageKey) ?? "");
+    } catch {
+      // Without storage the answer below is used on its own.
+    }
+    const query = new URLSearchParams({ team: teamSlug, site: siteSlug });
+    fetch(`/addons/sidebar/api/hidden?${query.toString()}`, {
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: unknown) => {
+        const hidden = (body as { hidden?: unknown } | null)?.hidden;
+        if (!Array.isArray(hidden)) return;
+        const keys = hidden
+          .filter((key): key is string => typeof key === "string")
+          .join(",");
+        use(keys);
+        try {
+          window.localStorage.setItem(storageKey, keys);
+        } catch {
+          // The answer still applies to this visit.
+        }
+      })
+      .catch(() => {
+        // The add-on did not answer: keep what is shown.
+      });
+    return () => controller.abort();
+  }, [site, teamSlug, siteSlug]);
+  const keys = answer.site === site ? answer.keys : "";
+  return useMemo(() => new Set(keys ? keys.split(",") : []), [keys]);
+}
 
 const sidebarTrailingIconClass =
   "absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground group-data-[collapsible=icon]:hidden";
@@ -260,7 +332,7 @@ export function DashboardShell({
     activeTeam && canManageTeam(activeTeam.membershipRole, user.systemRole),
   );
 
-  const analyticsSections = useMemo<
+  const allAnalyticsSections = useMemo<
     Array<{
       key: AnalyticsNavKey;
       href: string;
@@ -300,6 +372,15 @@ export function DashboardShell({
         : [],
     [activeSiteBase, canManageActiveTeam, hasActiveSite],
   );
+  // Kusabist: leave out the pages this site's menu hides (see useAddonHiddenSections).
+  const hiddenSections = useAddonHiddenSections(
+    hasActiveSite ? (liveActiveTeamSlug ?? "") : "",
+    hasActiveSite ? resolvedActiveSiteSlug : "",
+  );
+  const analyticsSections = useMemo(
+    () => allAnalyticsSections.filter((tab) => !hiddenSections.has(tab.key)),
+    [allAnalyticsSections, hiddenSections],
+  );
   const localeSuffix = normalizeLocalePath(livePathname);
   const switchToEn = `/en${localeSuffix}`;
   const switchToZh = `/zh${localeSuffix}`;
@@ -333,16 +414,29 @@ export function DashboardShell({
       : "";
   const addonLinks = [
     {
+      key: "heatmap",
       label: addonLabels.heatmap,
       href: `/addons/heatmap/${addonSitePath}`,
       Icon: RiFireLine,
     },
     {
+      key: "weeklyReport",
       label: addonLabels.weeklyReport,
       href: `/addons/weekly-report/${addonSitePath}`,
       Icon: RiFileChartLine,
     },
-  ];
+    // Where an administrator chooses what the menu lists; it cannot be hidden.
+    ...(user.systemRole === "admin"
+      ? [
+          {
+            key: "sidebar",
+            label: addonLabels.sidebar,
+            href: `/addons/sidebar/${addonSitePath}`,
+            Icon: RiListSettingsLine,
+          },
+        ]
+      : []),
+  ].filter((link) => !hiddenSections.has(link.key));
   const addonMenu = (
     <>
       <hr className="mx-2 border-sidebar-border" />
