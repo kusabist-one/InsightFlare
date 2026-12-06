@@ -36,7 +36,7 @@ export const ADDON_PAGES = [
     icon: '<path d="M11 7h2v10h-2V7Zm4 4h2v6h-2v-6Zm-8 2h2v4H7v-4Zm8-9H5v16h14V8h-4V4ZM3 2.992C3 2.444 3.447 2 3.999 2H16l5 5v13.993A1 1 0 0 1 20.007 22H3.993A1 1 0 0 1 3 21.008V2.992Z"/>',
   },
   {
-    // Only shown to administrators (shellPage's `admin`): it changes what others see.
+    // Only shown to people who may use it (shellPage's `admin`): it changes what others see.
     base: "/addons/sidebar/",
     label: "メニューの表示",
     admin: true,
@@ -171,7 +171,7 @@ const EXIT_ICON = '<path d="M5 22a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1
  *   site     the site the page is about, or null for the list of all sites
  *   fontBase where this Worker answers FONT_PATH ("" or the add-on's prefix)
  *   logout   outside the app's host: whether this Worker has a /logout to offer
- *   admin    true when the visitor is an administrator: also links the pages marked `admin`
+ *   admin    true when the visitor may use the pages marked `admin`: links them too
  */
 export function shellPage({ current, sso, site = null, fontBase = "", logout = false, admin = false, heading, lead = "", body, css = "" }) {
   const self = ADDON_PAGES.find((page) => page.base === current);

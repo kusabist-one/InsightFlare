@@ -40,6 +40,10 @@ export function scopedSite(path, access) {
  * Asks the app who the cookie belongs to and which sites that person may see.
  * role is "admin", "user", "anonymous" or "error"; sites are the app's own
  * answer, so team membership and per-member site limits apply here unchanged.
+ *
+ * Each site carries canManage: whether the app lets this person change the
+ * site's settings. That is the app's rule (src/lib/dashboard/permissions.ts,
+ * canManageTeam): administrators, and the owner and admins of the site's team.
  */
 export async function ssoAccess(request, env) {
   const none = (role) => ({ role, sites: [] });
@@ -64,13 +68,14 @@ export async function ssoAccess(request, env) {
         if (sites.status === 401 || sites.status === 403) return [];
         if (!sites.ok) throw new Error("sites");
         const data = (await sites.json())?.data;
-        return (Array.isArray(data) ? data : []).map((site) => ({ ...site, teamSlug: String(team.slug || "") }));
+        const canManage = role === "admin" || team.membershipRole === "owner" || team.membershipRole === "admin";
+        return (Array.isArray(data) ? data : []).map((site) => ({ ...site, teamSlug: String(team.slug || ""), canManage }));
       }),
     );
     const sites = lists
       .flat()
       .filter((site) => typeof site?.id === "string")
-      .map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || ""), teamSlug: site.teamSlug, slug: siteSlugOf(site) }));
+      .map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || ""), teamSlug: site.teamSlug, slug: siteSlugOf(site), canManage: site.canManage }));
     return { role, sites };
   } catch {
     return none("error");

@@ -1,7 +1,7 @@
 /**
  * Which pages the app's sidebar lists, chosen per site.
  *
- * An administrator ticks the pages a site should show. The app's sidebar asks
+ * Whoever may change a site's settings in the app ticks the pages it should show. The app's sidebar asks
  * this Worker which ones to leave out and drops them (the Kusabist change in
  * src/components/dashboard/shell/dashboard-shell.tsx on the production branch).
  *
@@ -10,9 +10,11 @@
  *
  * Everything is served under SSO_HOST + SSO_PREFIX, behind the app's login:
  *   GET  /api/hidden?team=<slug>&site=<slug>   anyone who may see the site
- *   GET  /                                     administrators: the sites
- *   GET  /<team>/<site>                        administrators: the form
- *   POST /<team>/<site>                        administrators: save
+ *   GET  /                                     the sites this person manages
+ *   GET  /<team>/<site>                        the form, for someone who manages the site
+ *   POST /<team>/<site>                        save, likewise
+ * "Manages" is the app's rule for site settings: administrators, and the owner
+ * and admins of the site's team (canManage in shared/sso.js).
  * On workers.dev only /health answers.
  *
  * Bindings: SETTINGS (KV), INSIGHT (the app, for the login check)
@@ -70,18 +72,19 @@ async function route(request, env, url, path, access) {
     if (!site) return json({ error: "not_found" }, 404);
     return json({ hidden: await hiddenOf(env, site.id) });
   }
-  if (access.role !== "admin") {
-    return ssoMessage(env, 403, "管理者だけが開けます", "メニューの表示は、Kusabist Insight の管理者が決めます。");
-  }
+  const forbidden = () =>
+    ssoMessage(env, 403, "このページは開けません", "メニューの表示を決められるのは、チームのオーナーと管理者です。");
   if (path === "/") {
+    if (!access.sites.some((site) => site.canManage)) return forbidden();
     if (!reading) return new Response("Method not allowed", { status: 405 });
     return htmlPage(await renderList(env, access));
   }
   const site = scopedSite(path, access);
   if (site === undefined) return new Response("Not found", { status: 404 });
   if (site === null) {
-    return ssoMessage(env, 404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。自分が入っていないチームのサイトも、ここに出ます。");
+    return ssoMessage(env, 404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
   }
+  if (!site.canManage) return forbidden();
   if (reading) return htmlPage(await renderForm(env, access, site, url.searchParams.get("saved") === "1"));
   const form = await request.formData().catch(() => null);
   if (!form) return new Response("Bad request", { status: 400 });
@@ -161,8 +164,9 @@ button.plain:hover{background:var(--accent)}button:focus-visible{outline:2px sol
 .saved{color:var(--up);font-size:12px;margin:14px 0 0}`;
 
 async function renderList(env, access) {
-  const counts = await Promise.all(access.sites.map((site) => hiddenOf(env, site.id).then((hidden) => hidden.length)));
-  const rows = access.sites
+  const sites = access.sites.filter((site) => site.canManage);
+  const counts = await Promise.all(sites.map((site) => hiddenOf(env, site.id).then((hidden) => hidden.length)));
+  const rows = sites
     .map(
       (site, index) => `<li class="site card"><span class="name"><b>${esc(site.name || site.domain)}</b><span>${esc(site.domain)}</span></span>
 <span>${counts[index] ? `${counts[index]} 項目を非表示` : "すべて表示"}</span>
@@ -178,8 +182,8 @@ async function renderList(env, access) {
     lead: "サイトごとに、サイドバーに並べるページを選びます。選んだ結果は、そのサイトを開くすべての人に同じように効きます。",
     css: PAGE_CSS,
     body: `<section>${
-      rows ? `<ul class="sites">${rows}</ul>` : '<p class="empty">自分が入っているチームに、サイトがまだありません。</p>'
-    }<p class="note">並ぶのは、自分が入っているチームのサイトです。</p></section>`,
+      rows ? `<ul class="sites">${rows}</ul>` : '<p class="empty">サイトがまだありません。</p>'
+    }<p class="note">並ぶのは、自分がオーナーか管理者になっているチームのサイトです。</p></section>`,
   });
 }
 
