@@ -46,6 +46,9 @@ export default {
     if (url.pathname === "/health") return json({ ok: true });
     if (url.pathname === FONT_PATH) return fontResponse();
     if (!authorized(request, url, env)) {
+      // A person opening the page is sent to the app's login and comes back to
+      // the page under the app's host. A script gets a plain 401.
+      if (request.method === "GET" && url.pathname === "/" && env.SSO_HOST) return toAppLogin(env, `${env.SSO_PREFIX}/`);
       return new Response("Unauthorized", { status: 401 });
     }
     if (request.method === "POST" && url.pathname === "/run") {
@@ -166,6 +169,15 @@ function ssoMessage(env, status, title, text) {
   return messagePage({ status, title, text, fontBase: env.SSO_PREFIX });
 }
 
+/**
+ * Sends the visitor to the app's login page; the app returns them to `path`
+ * (a path on the app's host) once they have signed in.
+ */
+function toAppLogin(env, path) {
+  const location = `https://${env.SSO_HOST}/login?next=${encodeURIComponent(path)}`;
+  return new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } });
+}
+
 /** Runs `page(path, access)` for someone logged in to the app; everyone else gets sent away. */
 async function ssoRequest(request, env, url, page) {
   const prefix = env.SSO_PREFIX;
@@ -174,10 +186,7 @@ async function ssoRequest(request, env, url, page) {
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   const access = await ssoAccess(request, env);
   const { role } = access;
-  if (role === "anonymous") {
-    // The app shows its login page there; come back to this address afterwards.
-    return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
-  }
+  if (role === "anonymous") return toAppLogin(env, url.pathname);
   if (role === "error") {
     return ssoMessage(env, 503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
   }
