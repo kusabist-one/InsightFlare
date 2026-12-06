@@ -540,19 +540,23 @@ async function sites(request, env, url) {
 async function pageList(env, url, access, onlySiteId = null) {
   const days = Math.max(1, Math.min(180, Number(url.searchParams.get("days")) || 30));
   const since = dayOf(new Date(), env, -(days - 1));
-  const [siteRows, viewRows, clickRows] = await env.DB.batch([
+  const [siteRows, viewRows, clickRows, depthRows] = await env.DB.batch([
     env.DB.prepare("SELECT host, site_id FROM sites ORDER BY host"),
     env.DB.prepare("SELECT host, path, device, SUM(n) AS n FROM scrolls WHERE day >= ? GROUP BY host, path, device").bind(since),
     env.DB.prepare("SELECT host, path, device, SUM(n) AS n FROM clicks WHERE day >= ? GROUP BY host, path, device").bind(since),
+    env.DB.prepare("SELECT host, path, bucket, SUM(n) AS depth_n FROM scrolls WHERE day >= ? GROUP BY host, path, bucket").bind(since),
   ]);
   const pages = new Map();
   const page = (row) => {
     const key = `${row.host}\n${row.path}`;
-    if (!pages.has(key)) pages.set(key, { host: row.host, path: row.path, views: 0, clicks: 0, byDevice: {} });
+    if (!pages.has(key)) pages.set(key, { host: row.host, path: row.path, views: 0, clicks: 0, byDevice: {}, scroll: new Array(21).fill(0) });
     const entry = pages.get(key);
-    entry.byDevice[row.device] ??= { views: 0, clicks: 0 };
+    if (row.device) entry.byDevice[row.device] ??= { views: 0, clicks: 0 };
     return entry;
   };
+  for (const row of depthRows?.results || []) {
+    if (Number.isInteger(row.bucket) && row.bucket >= 0 && row.bucket <= 20) page(row).scroll[row.bucket] += row.depth_n;
+  }
   for (const row of viewRows.results) {
     const entry = page(row);
     entry.views += row.n;
@@ -594,6 +598,22 @@ const num = (n) => Number(n || 0).toLocaleString("ja-JP");
 
 const bareHost = (value) => String(value || "").toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/^www\./, "");
 
+/**
+ * Ten cells from the top of the page to the bottom; a cell is as strong as the
+ * share of page views that reached it. Next to it, the two numbers people ask for.
+ */
+function depthStrip(scroll) {
+  const total = scroll.reduce((sum, n) => sum + n, 0);
+  if (!total) return '<span class="none">記録なし</span>';
+  const reached = (bucket) => scroll.slice(bucket).reduce((sum, n) => sum + n, 0) / total;
+  const cells = Array.from({ length: 10 }, (_, index) => {
+    // The last cell counts "to the end" the same way as the number beside it.
+    const share = reached(Math.min((index + 1) * 2, 19));
+    return `<span class="cell" style="opacity:${(0.12 + share * 0.88).toFixed(2)}" title="ページの ${(index + 1) * 10}% まで：${Math.round(share * 100)}%"></span>`;
+  }).join("");
+  return `<span class="depth" role="img" aria-label="ページの上から下まで、読まれた割合">${cells}</span><span class="reach">半分まで <b>${Math.round(reached(10) * 100)}%</b> · 最後まで <b>${Math.round(reached(19) * 100)}%</b></span>`;
+}
+
 async function renderDashboard(env, url, access, site = null) {
   const sso = Boolean(access);
   // Only someone who sees everything is shown how the sites are set up.
@@ -611,12 +631,27 @@ async function renderDashboard(env, url, access, site = null) {
   const sections = [];
   for (const host of data.sites) {
     const token = await viewToken(env, host);
-    const rows = data.pages
-      .filter((p) => p.host === host)
+    const hostPages = data.pages.filter((p) => p.host === host);
+    const maxViews = Math.max(1, ...hostPages.map((p) => p.views));
+    const maxClicks = Math.max(1, ...hostPages.map((p) => p.clicks));
+    const rows = hostPages
       .map((p) => {
-        const device = (name) => `${num(p.byDevice[name]?.views)} / ${num(p.byDevice[name]?.clicks)}`;
-        return `<tr><th><a href="https://${esc(host)}${esc(p.path)}#ih=${token}" target="_blank" rel="noopener">${esc(p.path)}</a></th>
-<td>${num(p.views)}</td><td>${num(p.clicks)}</td><td>${device("mobile")}</td><td>${device("tablet")}</td><td>${device("desktop")}</td></tr>`;
+        const bar = (value, max, kind) =>
+          `<span class="bar"><span class="fill ${kind}" style="width:${Math.round((value / max) * 100)}%"></span></span>`;
+        const devices = [["mobile", "スマホ"], ["tablet", "タブレット"], ["desktop", "パソコン"]]
+          .filter(([name]) => p.byDevice[name]?.views || p.byDevice[name]?.clicks)
+          .map(([name, label]) => `${label} ${num(p.byDevice[name].views)}`)
+          .join(" · ");
+        return `<li class="page">
+<div class="head"><span class="path">${esc(p.path)}</span>
+<a class="open" href="https://${esc(host)}${esc(p.path)}#ih=${token}" target="_blank" rel="noopener">ヒートマップを開く<span aria-hidden="true"> ↗</span></a></div>
+<dl>
+<div><dt>表示</dt><dd>${bar(p.views, maxViews, "views")}<b>${num(p.views)}</b></dd></div>
+<div><dt>クリック</dt><dd>${bar(p.clicks, maxClicks, "clicks")}<b>${num(p.clicks)}</b></dd></div>
+<div><dt>読まれた深さ</dt><dd>${depthStrip(p.scroll)}</dd></div>
+</dl>
+${devices ? `<p class="devices">表示の内訳：${devices}</p>` : ""}
+</li>`;
       })
       .join("");
     const scoped = !site && siteOf(host);
@@ -624,7 +659,7 @@ async function renderDashboard(env, url, access, site = null) {
 ${linkNote(host)}${manages ? `<p class="tag">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>` : ""}
 ${
   rows
-    ? `<table><thead><tr><th>ページ</th><td>表示</td><td>クリック</td><td>スマホ<br>表示 / クリック</td><td>タブレット</td><td>パソコン</td></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<ul class="pages">${rows}</ul>`
     : '<p class="empty">この期間の記録は、まだありません。タグを入れたページが開かれると、ここに出ます。</p>'
 }</section>`);
   }
@@ -643,11 +678,23 @@ code{font-size:12px;background:color-mix(in srgb,var(--fg) 7%,transparent);paddi
 th{text-align:left;font-weight:400}td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:14px}
 thead td,thead th{color:var(--muted);font-size:12px;vertical-align:bottom}tr{border-bottom:1px solid var(--line)}th,td{padding-top:6px;padding-bottom:6px}
 a{color:var(--brand)}
+.pages{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+.page{border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
+.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.path{font-weight:600;font-size:15px;word-break:break-all}
+.open{display:inline-block;background:var(--brand);color:var(--bg);text-decoration:none;font-weight:600;font-size:13px;padding:6px 14px;border-radius:6px;white-space:nowrap}
+.open:hover{filter:brightness(1.1)}.open:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+dl{margin:10px 0 0;display:grid;gap:6px}dl div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:center}
+dt{color:var(--muted);font-size:12px}dd{margin:0;display:flex;align-items:center;gap:10px;font-size:13px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.bar{flex:1 1 60px;min-width:0;max-width:420px;height:8px;border-radius:4px;background:color-mix(in srgb,var(--fg) 9%,transparent);overflow:hidden}
+.fill{display:block;height:100%;border-radius:4px}.fill.views{background:var(--brand)}.fill.clicks{background:#e8793a}
+.depth{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px;width:100%;max-width:238px}.cell{height:10px;border-radius:2px;background:var(--brand)}
+.reach,.none,.devices{color:var(--muted);font-size:12px}.devices{margin:8px 0 0}.reach b{color:var(--fg)}
 </style></head><body><main>
 <h1>ヒートマップ${site ? `：${esc(site.name)}` : ""}</h1>
 ${sso ? addonNav("/addons/heatmap/", site) : '<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a></p>'}
-<p class="lead">直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
-<p class="lead">窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。</p>
+<p class="lead">直近 ${data.days} 日。「ヒートマップを開く」を押すと、実際のページが開き、押された場所が枠と順位で重なって表示されます。</p>
+<p class="lead">開いたページの窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。リンクは 12 時間で切れます。</p>
 ${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : `<section><p class="empty">${
         site
           ? `このサイトのヒートマップは、まだありません。${manages ? `ホストを登録して、ひも付けます：<code>heatmap.sh add-site &lt;ホスト名&gt; ${esc(site.id)}</code>` : ""}`

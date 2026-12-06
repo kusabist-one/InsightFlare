@@ -30,7 +30,7 @@
 <script src="https://insight-heatmap.kusabist.workers.dev/h.js" defer></script>
 ```
 
-見るときは、ブラウザで <https://insight.kusabist.one/addons/heatmap/> を開き、ページ名を押します。そのページが、ヒートマップを重ねた状態で開きます。
+見るときは、ブラウザで <https://insight.kusabist.one/addons/heatmap/> を開きます。ページごとに、表示とクリックの数、どこまで読まれたか（上から下への10ますと、「半分まで」「最後まで」の割合）が並びます。「ヒートマップを開く」を押すと、そのページが、ヒートマップを重ねた状態で開きます。
 
 Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウントでログインしていれば、この URL をそのまま開けます。合言葉は要りません。
 
