@@ -10,7 +10,9 @@
   if (!token || window.__insightHeatmapViewer) return;
   window.__insightHeatmapViewer = true;
 
-  var state = { days: 30, mode: "click", data: null, error: null };
+  var state = { days: 30, mode: "element", data: null, error: null };
+  var MAX_BOXES = 40;
+  var MAX_LIST = 12;
   var path = location.pathname.replace(/\/+$/, "") || "/";
   var deviceLabels = { mobile: "スマートフォン", tablet: "タブレット", desktop: "パソコン" };
 
@@ -30,11 +32,18 @@
   // ── Layers ────────────────────────────────────────────────────────────
   var layer = document.createElement("div");
   layer.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:2147483646;overflow:hidden";
+  // Dims the page so that the marks stand out on any design, light or dark.
+  var veil = document.createElement("div");
+  veil.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;background:rgba(6,10,18,.5)";
   var canvas = document.createElement("canvas");
-  canvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;opacity:.78";
+  canvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;opacity:.92";
+  var boxes = document.createElement("div");
+  boxes.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%";
   var bands = document.createElement("div");
   bands.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%";
+  layer.appendChild(veil);
   layer.appendChild(canvas);
+  layer.appendChild(boxes);
   layer.appendChild(bands);
 
   var host = document.createElement("div");
@@ -49,17 +58,26 @@
     "button,select{font:inherit;color:#fafafa;background:#262626;border:1px solid #525252;border-radius:6px;padding:3px 10px;cursor:pointer}" +
     "button[aria-pressed=true]{background:#01659e;border-color:#4aacf3}" +
     "button:focus-visible,select:focus-visible{outline:2px solid #70bffe;outline-offset:1px}" +
-    ".err{color:#fe8b83}",
+    ".err{color:#fe8b83}" +
+    ".panel{pointer-events:auto;position:fixed;right:12px;top:12px;width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 110px);overflow:auto;font:13px/1.5 system-ui,-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:#fafafa;background:#171717;border:1px solid #404040;border-radius:10px;padding:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}" +
+    ".panel[hidden]{display:none}.panel h2{font-size:12px;font-weight:500;color:#a1a1a1;margin:0 4px 6px}" +
+    ".panel ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}" +
+    ".row{width:100%;display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;text-align:left;border:0;background:transparent;padding:5px 4px;position:relative;overflow:hidden}" +
+    ".row:hover{background:#262626}.row .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(74,172,243,.22);pointer-events:none}" +
+    ".row .rank{position:relative;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:11px;font-weight:700;color:#04121c}" +
+    ".row .name{position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .n{position:relative;font-variant-numeric:tabular-nums;color:#d4d4d4;white-space:nowrap}" +
+    ".note{color:#a1a1a1;font-size:12px;margin:8px 4px 0}",
   );
   shadow.adoptedStyleSheets = [sheet];
   shadow.innerHTML =
     '<div class="bar" role="region" aria-label="ヒートマップ">' +
     "<b>ヒートマップ</b>" +
-    '<span><button id="click" aria-pressed="true">クリック</button> <button id="scroll" aria-pressed="false">スクロール</button></span>' +
+    '<span><button id="element" aria-pressed="true">押された場所</button> <button id="click" aria-pressed="false">ヒート</button> <button id="scroll" aria-pressed="false">スクロール</button></span>' +
     '<label>期間 <select id="days"><option value="7">7日</option><option value="30" selected>30日</option><option value="90">90日</option></select></label>' +
     '<span id="stats" class="muted">読み込んでいます…</span>' +
     '<button id="close">閉じる</button>' +
-    "</div>";
+    "</div>" +
+    '<aside class="panel" id="panel" hidden aria-label="よく押された場所"><h2>よく押された場所</h2><ol id="list"></ol><p class="note" id="note"></p></aside>';
   var $ = function (id) {
     return shadow.getElementById(id);
   };
@@ -154,6 +172,128 @@
     return missing;
   }
 
+  // Blue (few) to red (many), the same scale as the heat spots.
+  function heatColor(t) {
+    var r = t < 0.5 ? Math.round(74 + 362 * t) : 255;
+    var g = t < 0.5 ? Math.round(172 + 60 * t) : Math.round(202 - 260 * (t - 0.5));
+    var b = t < 0.5 ? Math.round(243 - 380 * t) : Math.round(53 - 20 * (t - 0.5));
+    return "rgb(" + r + "," + g + "," + b + ")";
+  }
+
+  // What the element says on the page being looked at. Read here, in the
+  // viewer's own browser; the tag never collects text.
+  function nameOf(el) {
+    var text = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("alt") || el.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim();
+    if (!text) {
+      var image = el.querySelector && el.querySelector("img[alt]");
+      text = image ? image.getAttribute("alt") : "";
+    }
+    var kinds = { a: "リンク", button: "ボタン", input: "入力欄", select: "選択欄", textarea: "入力欄", img: "画像", label: "ラベル", summary: "開閉" };
+    var kind = kinds[el.tagName.toLowerCase()] || "";
+    if (!text) return kind || "（文字のない場所）";
+    if (text.length > 28) text = text.slice(0, 27) + "…";
+    return kind ? text + "（" + kind + "）" : text;
+  }
+
+  function elementTotals() {
+    var bySelector = {};
+    state.data.clicks.forEach(function (row) {
+      bySelector[row[0]] = (bySelector[row[0]] || 0) + row[3];
+    });
+    return Object.keys(bySelector)
+      .map(function (selector) {
+        return { selector: selector, n: bySelector[selector] };
+      })
+      .sort(function (a, b) {
+        return b.n - a.n;
+      });
+  }
+
+  function drawElements() {
+    boxes.textContent = "";
+    var list = $("list");
+    list.textContent = "";
+    var total = state.data.totalClicks || 0;
+    var found = [];
+    var missing = 0;
+    elementTotals().forEach(function (item) {
+      var el = null;
+      try {
+        el = document.querySelector(item.selector);
+      } catch (error) {
+        el = null;
+      }
+      var rect = el ? el.getBoundingClientRect() : null;
+      if (!rect || !rect.width || !rect.height) {
+        missing += item.n;
+        return;
+      }
+      found.push({ el: el, rect: rect, n: item.n });
+    });
+    var max = found.length ? found[0].n : 1;
+    var placed = [];
+    found.slice(0, MAX_BOXES).forEach(function (item, index) {
+      var color = heatColor(item.n / max);
+      var share = total ? Math.round((item.n / total) * 100) : 0;
+      var box = document.createElement("div");
+      box.style.cssText =
+        "position:absolute;box-sizing:border-box;border:2px solid " + color + ";border-radius:4px;background:rgba(255,255,255,.06);" +
+        "left:" + (item.rect.left + window.scrollX) + "px;top:" + (item.rect.top + window.scrollY) + "px;width:" + item.rect.width + "px;height:" + item.rect.height + "px";
+      var label = index + 1 + "位 · " + item.n + "回" + (share ? "（" + share + "%）" : "");
+      // The label sits above its box; when that spot is off the page or already
+      // taken by a neighbour's label, it moves down until it is free.
+      var width = 14 + label.length * 11;
+      var left = Math.max(2, item.rect.left + window.scrollX - 2);
+      var top = Math.max(2, item.rect.top + window.scrollY - 22);
+      var overlaps = function (other) {
+        return left < other.left + other.width + 4 && other.left < left + width + 4 && top < other.top + 22 && other.top < top + 22;
+      };
+      for (var tries = 0; tries < 12 && placed.some(overlaps); tries++) top += 22;
+      placed.push({ left: left, top: top, width: width });
+      var badge = document.createElement("span");
+      badge.style.cssText =
+        "position:absolute;white-space:nowrap;font:700 12px/20px system-ui,sans-serif;color:#04121c;border-radius:4px;padding:0 7px;" +
+        "left:" + left + "px;top:" + top + "px;background:" + color;
+      badge.textContent = label;
+      boxes.appendChild(box);
+      boxes.appendChild(badge);
+
+      if (index >= MAX_LIST) return;
+      var entry = document.createElement("li");
+      var row = document.createElement("button");
+      row.className = "row";
+      var fill = document.createElement("span");
+      fill.className = "fill";
+      fill.style.width = Math.round((item.n / max) * 100) + "%";
+      var rank = document.createElement("span");
+      rank.className = "rank";
+      rank.style.background = color;
+      rank.textContent = index + 1;
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = nameOf(item.el);
+      var count = document.createElement("span");
+      count.className = "n";
+      count.textContent = item.n + "回" + (share ? " · " + share + "%" : "");
+      row.appendChild(fill);
+      row.appendChild(rank);
+      row.appendChild(name);
+      row.appendChild(count);
+      row.addEventListener("click", function () {
+        item.el.scrollIntoView({ behavior: "smooth", block: "center" });
+        box.animate([{ boxShadow: "0 0 0 0 rgba(255,255,255,.9)" }, { boxShadow: "0 0 0 14px rgba(255,255,255,0)" }], { duration: 900, iterations: 2 });
+      });
+      entry.appendChild(row);
+      list.appendChild(entry);
+    });
+    var notes = [];
+    if (found.length > MAX_LIST) notes.push("ほか " + (found.length - MAX_LIST) + " か所");
+    if (missing) notes.push("今のページにない場所 " + missing + " 回");
+    $("note").textContent = notes.join(" · ");
+    $("note").hidden = !notes.length;
+    return { places: found.length, missing: missing };
+  }
+
   function drawScroll(size) {
     var total = state.data.scroll.reduce(function (sum, n) {
       return sum + n;
@@ -184,10 +324,14 @@
     var size = pageSize();
     layer.style.width = size.width + "px";
     layer.style.height = size.height + "px";
-    $("click").setAttribute("aria-pressed", String(state.mode === "click"));
-    $("scroll").setAttribute("aria-pressed", String(state.mode === "scroll"));
+    ["element", "click", "scroll"].forEach(function (mode) {
+      $(mode).setAttribute("aria-pressed", String(state.mode === mode));
+    });
     canvas.style.display = state.mode === "click" ? "" : "none";
+    boxes.style.display = state.mode === "element" ? "" : "none";
     bands.style.display = state.mode === "scroll" ? "" : "none";
+    veil.style.display = state.mode === "scroll" || !state.data ? "none" : "";
+    $("panel").hidden = !(state.mode === "element" && state.data && state.data.totalClicks);
     var stats = $("stats");
     stats.className = state.error ? "err" : "muted";
     if (state.error) {
@@ -199,7 +343,11 @@
       return;
     }
     var text = deviceLabels[device()] + "の幅 · 表示 " + state.data.views + " 回";
-    if (state.mode === "click") {
+    if (state.mode === "element") {
+      var result = drawElements();
+      text += " · クリック " + state.data.totalClicks + " 回 · " + result.places + " か所";
+      if (!state.data.totalClicks) text += " · この条件のクリックは、まだありません";
+    } else if (state.mode === "click") {
       var missing = drawClicks(size);
       text += " · クリック " + state.data.totalClicks + " 回";
       if (missing) text += "（今のページにない場所 " + missing + " 回）";
@@ -211,6 +359,10 @@
   }
 
   // ── Wiring ────────────────────────────────────────────────────────────
+  $("element").addEventListener("click", function () {
+    state.mode = "element";
+    render();
+  });
   $("click").addEventListener("click", function () {
     state.mode = "click";
     render();
