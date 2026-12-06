@@ -549,6 +549,7 @@ async function pageList(env, url, access, onlySiteId = null) {
 
 const SUMMARY_PAGES = 10;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const REACH_BUCKETS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 19];
 
 /** Share of page views that reached `bucket` (5 % steps), as a whole percent. */
 function reachedPercent(scroll, bucket) {
@@ -558,10 +559,22 @@ function reachedPercent(scroll, bucket) {
 }
 
 /**
+ * Share of page views that reached each tenth of the page: 10 %, 20 %, … 90 %
+ * and the end. The end is 95 %, as on the dashboard, because the bottom of the
+ * window rarely lands exactly on the last pixel.
+ */
+function reachSteps(scroll) {
+  return REACH_BUCKETS.map((bucket) => reachedPercent(scroll, bucket));
+}
+
+/**
  * One app site's heatmap numbers for a period and the period before it, with
  * the hosts linked to that site added together. Days are inclusive and in this
  * Worker's time zone. null: no host is linked to the site, or the arguments
  * are not usable. "Half" and "end" are counted as on the dashboard.
+ *
+ * Each page also carries `reach` (see reachSteps) and `devices`: the same
+ * views and reading depth per size of window, for the sizes that had views.
  */
 export async function weeklySummary(env, { siteId, from, to, previousFrom, previousTo } = {}) {
   if (typeof siteId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(siteId)) return null;
@@ -572,7 +585,7 @@ export async function weeklySummary(env, { siteId, from, to, previousFrom, previ
   const [hostRows, scrollRows, clickRows] = await env.DB.batch([
     env.DB.prepare("SELECT host FROM sites WHERE site_id = ?1 ORDER BY host").bind(siteId),
     env.DB.prepare(
-      `SELECT path, day >= ?2 AS cur, bucket, SUM(n) AS n FROM scrolls WHERE ${linked} AND ${inEither} GROUP BY path, cur, bucket`,
+      `SELECT path, device, day >= ?2 AS cur, bucket, SUM(n) AS n FROM scrolls WHERE ${linked} AND ${inEither} GROUP BY path, device, cur, bucket`,
     ).bind(siteId, from, to, previousFrom, previousTo),
     env.DB.prepare(
       `SELECT path, day >= ?2 AS cur, SUM(n) AS n FROM clicks WHERE ${linked} AND ${inEither} GROUP BY path, cur`,
@@ -581,7 +594,7 @@ export async function weeklySummary(env, { siteId, from, to, previousFrom, previ
   if (hostRows.results.length === 0) return null;
   const pages = new Map();
   const page = (path) => {
-    if (!pages.has(path)) pages.set(path, { path, views: 0, previousViews: 0, clicks: 0, previousClicks: 0, scroll: new Array(21).fill(0) });
+    if (!pages.has(path)) pages.set(path, { path, views: 0, previousViews: 0, clicks: 0, previousClicks: 0, scroll: new Array(21).fill(0), byDevice: {} });
     return pages.get(path);
   };
   for (const row of scrollRows.results) {
@@ -589,7 +602,13 @@ export async function weeklySummary(env, { siteId, from, to, previousFrom, previ
     if (!row.cur) entry.previousViews += row.n;
     else {
       entry.views += row.n;
-      if (Number.isInteger(row.bucket) && row.bucket >= 0 && row.bucket <= 20) entry.scroll[row.bucket] += row.n;
+      if (Number.isInteger(row.bucket) && row.bucket >= 0 && row.bucket <= 20) {
+        entry.scroll[row.bucket] += row.n;
+        if (DEVICES.includes(row.device)) {
+          entry.byDevice[row.device] ??= new Array(21).fill(0);
+          entry.byDevice[row.device][row.bucket] += row.n;
+        }
+      }
     }
   }
   for (const row of clickRows.results) page(row.path)[row.cur ? "clicks" : "previousClicks"] += row.n;
@@ -605,7 +624,22 @@ export async function weeklySummary(env, { siteId, from, to, previousFrom, previ
       .filter((entry) => entry.views || entry.clicks)
       .sort((a, b) => b.views - a.views || b.clicks - a.clicks || a.path.localeCompare(b.path))
       .slice(0, SUMMARY_PAGES)
-      .map(({ scroll, ...entry }) => ({ ...entry, reachedHalfPercent: reachedPercent(scroll, 10), reachedEndPercent: reachedPercent(scroll, 19) })),
+      .map(({ scroll, byDevice, ...entry }) => ({
+        ...entry,
+        reachedHalfPercent: reachedPercent(scroll, 10),
+        reachedEndPercent: reachedPercent(scroll, 19),
+        reach: reachSteps(scroll),
+        devices: Object.fromEntries(
+          Object.entries(byDevice).map(([device, counts]) => [
+            device,
+            {
+              views: counts.reduce((total, n) => total + n, 0),
+              reachedHalfPercent: reachedPercent(counts, 10),
+              reachedEndPercent: reachedPercent(counts, 19),
+            },
+          ]),
+        ),
+      })),
   };
 }
 

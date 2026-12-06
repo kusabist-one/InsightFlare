@@ -12,6 +12,10 @@
  * A site with heatmaps (the heatmap add-on, linked to the site) also gets that
  * week's clicks and reading depth. A site without them gets the report as before.
  *
+ * Each report also lists "改善の仮説": places where the last four weeks' numbers
+ * match one of a few fixed patterns (see buildSuggestions). Code finds them and
+ * writes them from templates; the AI is not asked for advice.
+ *
  * Bindings: AI (Workers AI), REPORTS (KV), INSIGHT (the app, for the login check),
  *   HEATMAP (optional; the heatmap add-on's Summary entrypoint)
  * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL, SSO_HOST, SSO_PREFIX
@@ -27,6 +31,28 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const REPORT_TTL_SECONDS = 400 * 24 * 60 * 60;
 const SMALL_SAMPLE_VISITORS = 50;
 const HEATMAP_PAGES = 8;
+// Suggestions look at more than one week, so that a quiet week does not decide them.
+const RECENT_WEEKS = 4;
+// When a pattern counts as found. Below the minimum counts, nothing is said.
+const SUGGEST = {
+  maxItems: 5,
+  heatViews: 100, // heatmap page views of a page, all window sizes together
+  deviceViews: 50, // the same for one window size, when two sizes are compared
+  dropPoints: 20, // readers lost within one tenth of the page, in points
+  deviceGapPoints: 20, // "read to the middle" on phones below desktops, in points
+  readEndPercent: 40, // "read to the end" at or above this …
+  clicksPer100Views: 5, // … with fewer clicks than this
+  ctaSessions: 20, // sessions with cta_click
+  submitRatePercent: 10, // contact_submit sessions per cta_click session, below this
+  bounceSessions: 100, // sessions in each of the two periods that are compared
+  bouncePoints: 10, // bounce rate above the four weeks before, in points
+};
+const CHANNEL_NAMES = {
+  direct: "直接", organic_search: "検索", social: "SNS", referral: "他サイトからのリンク", paid_search: "検索広告", paid_social: "SNS広告",
+  display: "ディスプレイ広告", email: "メール", affiliate: "アフィリエイト", campaign: "キャンペーン", other: "その他",
+};
+// Pages nobody is expected to click on from.
+const NO_CTA_EXPECTED = /privacy|terms|policy|legal|tokushoho|thanks|thank-you|complete/i;
 
 export default {
   async scheduled(_event, env, ctx) {
@@ -216,8 +242,17 @@ export function weekRanges(now, offsetHours) {
   const end = mondayLocal - offsetMs;
   const start = end - 7 * DAY_MS;
   const prevStart = start - 7 * DAY_MS;
+  const recentStart = end - RECENT_WEEKS * 7 * DAY_MS;
+  const recentPrevStart = recentStart - RECENT_WEEKS * 7 * DAY_MS;
   const label = (ms) => new Date(ms + offsetMs).toISOString().slice(0, 10);
   return {
+    // The weeks the suggestions are drawn from, ending with the report's week.
+    recent: {
+      current: { from: iso(recentStart), to: iso(end) },
+      previous: { from: iso(recentPrevStart), to: iso(recentStart) },
+      label: `${label(recentStart)} 〜 ${label(end - DAY_MS)}`,
+      days: { from: label(recentStart), to: label(end - DAY_MS), previousFrom: label(recentPrevStart), previousTo: label(recentStart - DAY_MS) },
+    },
     current: { from: iso(start), to: iso(end) },
     previous: { from: iso(prevStart), to: iso(start) },
     label: `${label(start)} 〜 ${label(end - DAY_MS)}`,
@@ -295,11 +330,18 @@ async function collect(env, key, site, ranges) {
         includeFullUrl: false,
       },
     },
+    // For the suggestions. A "recent_" item that fails only leaves its suggestions out.
+    { id: "recent_overview", method: "POST", path: `${base}/overview`, body: { timeRange: range(ranges.recent.current) } },
+    { id: "recent_events", method: "POST", path: `${base}/events/summary`, body: { timeRange: range(ranges.recent.current) } },
+    { id: "recent_overview_prev", method: "POST", path: `${base}/overview`, body: { timeRange: range(ranges.recent.previous) } },
+    { id: "recent_channels", method: "POST", path: `${base}/channels`, body: { timeRange: range(ranges.recent.current), limit: 8 } },
+    { id: "recent_channels_prev", method: "POST", path: `${base}/channels`, body: { timeRange: range(ranges.recent.previous), limit: 8 } },
   ];
   const result = await api(env, key, "POST", "/api/v1/batch", { requests, deadlineMs: 25000 });
   const byId = {};
   for (const item of result.data.responses) {
     if (item.status !== 200) {
+      if (String(item.id).startsWith("recent_")) continue;
       throw new Error(`batch item ${item.id} -> ${item.status} ${JSON.stringify(item.body).slice(0, 200)}`);
     }
     byId[item.id] = item.body.data;
@@ -311,10 +353,10 @@ async function collect(env, key, site, ranges) {
  * The site's heatmap numbers for the two weeks, or null when it has none. A
  * failure here only leaves the heatmap part out: the report does not depend on it.
  */
-async function heatmapOf(env, site, ranges) {
+async function heatmapOf(env, site, days) {
   if (!env.HEATMAP) return null;
   try {
-    return await env.HEATMAP.weekly({ siteId: site.id, ...ranges.days });
+    return await env.HEATMAP.weekly({ siteId: site.id, ...days });
   } catch {
     return null;
   }
@@ -392,6 +434,130 @@ export function buildFacts(site, ranges, data, heat = null) {
     // Left out of the JSON when the site has no heatmap numbers.
     heatmap: heatmapFacts(heat),
   };
+}
+
+// ── Suggestions: fixed patterns, found and worded in code ────────────────
+
+const percentOf = (part, whole) => Math.round((part / whole) * 1000) / 10;
+
+/** The page's largest loss of readers within one tenth of its height, or null. */
+function largestDrop(reach) {
+  if (!Array.isArray(reach) || reach.length !== 10 || reach.some((value) => typeof value !== "number")) return null;
+  let best = null;
+  let before = 100;
+  reach.forEach((after, index) => {
+    if (!best || before - after > best.before - best.after) best = { index, before, after };
+    before = after;
+  });
+  return best;
+}
+
+/**
+ * What the last four weeks suggest looking at. `data` is the batch answer
+ * (the "recent_" items) and `heat` the heatmap
+ * add-on's answer for the same weeks; either may be missing. Every item is a
+ * measured finding and a proposal that goes with its pattern: a hypothesis to
+ * check, not a cause. undefined: there was nothing to look at.
+ */
+export function buildSuggestions(ranges, data, heat = null) {
+  const overview = data.recent_overview;
+  const events = data.recent_events?.cards?.event?.name;
+  const pages = (heat?.pages || []).filter((page) => (Number(page.views) || 0) >= SUGGEST.heatViews);
+  if (!overview && !events && !heat) return undefined;
+  const found = { form: [], drop: [], bounce: [], device: [], unclicked: [] };
+
+  // 1. The link to the form is pressed, but the form is rarely sent.
+  const sessionsOf = (name) => Number((events || []).find((row) => row.label === name)?.sessions) || 0;
+  const cta = sessionsOf("cta_click");
+  const submit = sessionsOf("contact_submit");
+  if (cta >= SUGGEST.ctaSessions && percentOf(submit, cta) < SUGGEST.submitRatePercent) {
+    found.form.push({
+      kind: "form",
+      weight: cta,
+      finding: `cta_click のあったセッション ${num(cta)} のうち、contact_submit まで進んだのは ${num(submit)}（${percentOf(submit, cta)}%）です。`,
+      proposal: "フォームの欄の数と、エラーの出し方を見直します。",
+    });
+  }
+
+  for (const page of pages) {
+    const views = Number(page.views) || 0;
+    // 2. Readers leave at one place on the page.
+    const drop = largestDrop(page.reach);
+    if (drop && drop.before - drop.after >= SUGGEST.dropPoints) {
+      const where = drop.index === 9 ? "90% から最後まで" : `${drop.index * 10}% から ${(drop.index + 1) * 10}% まで`;
+      found.drop.push({
+        kind: "drop",
+        page: page.path,
+        weight: (drop.before - drop.after) * views,
+        finding: `${page.path}：ページの ${where}のあいだで、読んでいる表示が ${drop.before}% から ${drop.after}% に減っています（表示 ${num(views)}）。`,
+        proposal: "この位置の内容と、その前とのつながりを見直します。",
+      });
+    }
+    // 3. Phones stop reading earlier than desktops.
+    const mobile = page.devices?.mobile;
+    const desktop = page.devices?.desktop;
+    if (
+      mobile?.views >= SUGGEST.deviceViews && desktop?.views >= SUGGEST.deviceViews &&
+      typeof mobile.reachedHalfPercent === "number" && typeof desktop.reachedHalfPercent === "number" &&
+      desktop.reachedHalfPercent - mobile.reachedHalfPercent >= SUGGEST.deviceGapPoints
+    ) {
+      found.device.push({
+        kind: "device",
+        page: page.path,
+        weight: (desktop.reachedHalfPercent - mobile.reachedHalfPercent) * mobile.views,
+        finding: `${page.path}：半分まで読まれた割合が、スマートフォンでは ${mobile.reachedHalfPercent}%（表示 ${num(mobile.views)}）、パソコンでは ${desktop.reachedHalfPercent}%（表示 ${num(desktop.views)}）です。`,
+        proposal: "スマートフォンでの冒頭の長さと、画像の大きさを見直します。",
+      });
+    }
+    // 4. Read to the end, and then nothing is pressed.
+    const clicks = Number(page.clicks) || 0;
+    if (
+      typeof page.reachedEndPercent === "number" && page.reachedEndPercent >= SUGGEST.readEndPercent &&
+      (clicks / views) * 100 < SUGGEST.clicksPer100Views && !NO_CTA_EXPECTED.test(page.path)
+    ) {
+      found.unclicked.push({
+        kind: "unclicked",
+        page: page.path,
+        weight: page.reachedEndPercent * views,
+        finding: `${page.path}：表示の ${page.reachedEndPercent}% が最後まで読まれていますが、クリックは表示 ${num(views)} に対して ${num(clicks)} です。`,
+        proposal: "ページの終わりに、次に進むリンク（問い合わせなど）を置きます。",
+      });
+    }
+  }
+
+  // 5. More sessions end after one page than in the four weeks before.
+  // The level alone says little (a one-page site is all bounces), so only a rise counts.
+  const before = data.recent_overview_prev;
+  const sessions = Number(overview?.sessions) || 0;
+  if (before && sessions >= SUGGEST.bounceSessions && (Number(before.sessions) || 0) >= SUGGEST.bounceSessions) {
+    const now = percentOf(Number(overview.bounceRate) || 0, 1);
+    const then = percentOf(Number(before.bounceRate) || 0, 1);
+    if (now - then >= SUGGEST.bouncePoints) {
+      const earlier = new Map((data.recent_channels_prev?.items || []).map((row) => [row.channel, Number(row.visitors) || 0]));
+      const grown = (data.recent_channels?.items || [])
+        .map((row) => ({ channel: row.channel, now: Number(row.visitors) || 0, then: earlier.get(row.channel) || 0 }))
+        .sort((x, y) => y.now - y.then - (x.now - x.then))[0];
+      const source = grown && grown.now > grown.then
+        ? `訪問者がいちばん増えた流入は「${CHANNEL_NAMES[grown.channel] || grown.channel}」（${num(grown.then)} から ${num(grown.now)}）です。`
+        : "";
+      found.bounce.push({
+        kind: "bounce",
+        weight: (now - then) * sessions,
+        finding: `直帰率が、その前の${RECENT_WEEKS}週間の ${then}% から ${now}% に上がっています（セッション ${num(sessions)}）。${source}`,
+        proposal: "流入元の文言と、入口のページの冒頭が合っているかを見直します。",
+      });
+    }
+  }
+
+  // One of each kind first, the strongest of its kind; then the runners-up.
+  const lists = ["form", "drop", "bounce", "device", "unclicked"].map((kind) => found[kind].sort((a, b) => b.weight - a.weight));
+  const items = [];
+  for (let round = 0; items.length < SUGGEST.maxItems && lists.some((list) => list.length > round); round += 1) {
+    for (const list of lists) {
+      if (list[round] && items.length < SUGGEST.maxItems) items.push(list[round]);
+    }
+  }
+  return { period: ranges.recent.label, weeks: RECENT_WEEKS, items: items.map(({ weight, ...item }) => item) };
 }
 
 // ── Workers AI: wording only ─────────────────────────────────────────────
@@ -512,7 +678,8 @@ async function runAll(env, now) {
   }
   for (const { site, key, label } of sites) {
     try {
-      const facts = buildFacts(site, ranges, await collect(env, key, site, ranges), await heatmapOf(env, site, ranges));
+      const data = await collect(env, key, site, ranges);
+      const facts = buildFacts(site, ranges, data, await heatmapOf(env, site, ranges.days));
       const ai = await comment(env, facts);
       const report = {
         siteId: site.id,
@@ -521,10 +688,12 @@ async function runAll(env, now) {
         facts,
         comment: ai.text,
         commentNote: ai.note,
+        // Kept outside `facts`: the AI is not shown them and does not comment on them.
+        suggestions: buildSuggestions(ranges, data, await heatmapOf(env, site, ranges.recent.days)),
       };
       await saveReport(env, site.id, ranges.weekStart, report);
       const webhooks = await notify(env, report, label);
-      results.push({ site: site.name, key: label, ok: true, comment: Boolean(ai.text), note: ai.note, heatmap: Boolean(facts.heatmap), webhooks });
+      results.push({ site: site.name, key: label, ok: true, comment: Boolean(ai.text), note: ai.note, heatmap: Boolean(facts.heatmap), suggestions: report.suggestions?.items.length ?? null, webhooks });
     } catch (error) {
       results.push({ site: site.name, key: label, ok: false, error: String(error?.message || error).slice(0, 300) });
     }
@@ -536,7 +705,7 @@ async function runAll(env, now) {
 async function runSample(env, model, sendWebhook = false, team = "default") {
   const ranges = weekRanges(new Date(), Number(env.TIME_ZONE_OFFSET_HOURS || 9));
   const site = { id: "sample", name: "サンプル（架空の数字）", domain: "example.com" };
-  const facts = buildFacts(site, ranges, {
+  const data = {
     overview_cur: { visitors: 412, sessions: 536, views: 1284, bounceRate: 0.47, avgDurationMs: 73000 },
     overview_prev: { visitors: 305, sessions: 389, views: 902, bounceRate: 0.52, avgDurationMs: 61000 },
     channels_cur: { items: [{ channel: "organic_search", visitors: 188 }, { channel: "direct", visitors: 121 }, { channel: "social", visitors: 74 }, { channel: "referral", visitors: 29 }] },
@@ -546,7 +715,19 @@ async function runSample(env, model, sendWebhook = false, team = "default") {
     referrers_cur: { items: [{ referrer: "google.com", visitors: 180 }, { referrer: "x.com", visitors: 66 }] },
     events_cur: { cards: { event: { name: [{ label: "cta_click", sessions: 58 }, { label: "contact_submit", sessions: 9 }] } } },
     events_prev: { cards: { event: { name: [{ label: "cta_click", sessions: 41 }, { label: "contact_submit", sessions: 4 }] } } },
-  }, {
+    recent_overview: { visitors: 1496, sessions: 1904, views: 4410, bounceRate: 0.49 },
+    recent_events: { cards: { event: { name: [{ label: "cta_click", sessions: 186 }, { label: "contact_submit", sessions: 14 }] } } },
+    recent_overview_prev: { visitors: 1120, sessions: 1433, views: 3608, bounceRate: 0.37 },
+    recent_channels: { items: [{ channel: "organic_search", visitors: 640 }, { channel: "social", visitors: 498 }, { channel: "direct", visitors: 358 }] },
+    recent_channels_prev: { items: [{ channel: "organic_search", visitors: 611 }, { channel: "direct", visitors: 340 }, { channel: "social", visitors: 169 }] },
+  };
+  const recentHeat = {
+    pages: [
+      { path: "/", views: 2040, clicks: 760, reachedHalfPercent: 47, reachedEndPercent: 29, reach: [91, 84, 79, 51, 47, 43, 39, 35, 31, 29], devices: { mobile: { views: 1310, reachedHalfPercent: 38, reachedEndPercent: 21 }, desktop: { views: 690, reachedHalfPercent: 64, reachedEndPercent: 43 } } },
+      { path: "/news/why-kusabi", views: 880, clicks: 31, reachedHalfPercent: 77, reachedEndPercent: 52, reach: [96, 93, 89, 84, 77, 70, 64, 59, 55, 52], devices: { mobile: { views: 540, reachedHalfPercent: 75, reachedEndPercent: 50 }, desktop: { views: 320, reachedHalfPercent: 80, reachedEndPercent: 55 } } },
+    ],
+  };
+  const facts = buildFacts(site, ranges, data, {
     views: 1190, previousViews: 844, clicks: 356, previousClicks: 251,
     pages: [
       { path: "/", views: 566, previousViews: 508, clicks: 214, previousClicks: 172, reachedHalfPercent: 62, reachedEndPercent: 31 },
@@ -555,15 +736,17 @@ async function runSample(env, model, sendWebhook = false, team = "default") {
     ],
   });
   const ai = await comment(env, facts, model);
-  const report = { siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note };
+  const report = { siteId: "sample", generatedAt: new Date().toISOString(), model, facts, comment: ai.text, commentNote: ai.note, suggestions: buildSuggestions(ranges, data, recentHeat) };
   await env.REPORTS.put("latest:sample", JSON.stringify(report), { expirationTtl: DAY_MS / 1000 });
   const webhooks = sendWebhook ? await notify(env, report, team) : undefined;
-  return { ok: true, sample: true, model, comment: ai.text, note: ai.note, webhooks };
+  return { ok: true, sample: true, model, comment: ai.text, note: ai.note, suggestions: report.suggestions?.items ?? null, webhooks };
 }
 
 // ── Webhook ──────────────────────────────────────────────────────────────
 
 const signed = (p) => (p === null || p === undefined ? "前週なし" : `${p > 0 ? "+" : ""}${p}%`);
+
+const WEBHOOK_SUGGESTIONS = 3;
 
 /** The report as a short message. `bold` wraps the title in the receiver's markup. */
 export function reportText(report, bold = (s) => s) {
@@ -591,6 +774,11 @@ export function reportText(report, bold = (s) => s) {
     lines.push("（所見は AI が書きました。数字は集計した値です。）");
   } else if (report.commentNote) {
     lines.push("", report.commentNote);
+  }
+  const ideas = (report.suggestions?.items || []).slice(0, WEBHOOK_SUGGESTIONS);
+  if (ideas.length) {
+    lines.push("", `改善の仮説（直近${report.suggestions.weeks}週間の数字から。原因は確かめていません）`);
+    ideas.forEach((item, index) => lines.push(`${index + 1}. ${item.finding} → ${item.proposal}`));
   }
   return lines.join("\n");
 }
@@ -702,6 +890,16 @@ function heatmapSection(heat) {
 <p class="note">ヒートマップのタグが数えた値です。上の「ページビュー」とは数え方が違います。「半分まで」「最後まで」は、そこまでスクロールした表示の割合です。</p>`;
 }
 
+/** Nothing for a report made before suggestions existed. */
+function suggestionsSection(suggestions) {
+  if (!suggestions) return "";
+  const title = `<h3>改善の仮説（直近${esc(suggestions.weeks)}週間：${esc(suggestions.period)}）</h3>`;
+  if (!suggestions.items.length) return `${title}<p class="empty">当てはまるものは、ありませんでした。</p>`;
+  return `${title}<ol class="ideas">${suggestions.items
+    .map((item) => `<li>${esc(item.finding)}<span>→ ${esc(item.proposal)}</span></li>`)
+    .join("")}</ol><p class="note">数字が決まった形に当てはまったところを、コードが拾っています。AI は使っていません。原因は確かめていないので、仮説として読んでください。</p>`;
+}
+
 function renderReport(report, scopedLink = "") {
   const f = report.facts;
   const t = f.totals;
@@ -722,6 +920,7 @@ function renderReport(report, scopedLink = "") {
 <p class="period">${esc(f.period)}（前の週：${esc(f.comparedWith)}）</p>
 <div class="stats">${stat("訪問者", t.visitors)}${stat("セッション", t.sessions)}${stat("ページビュー", t.views)}${stat("直帰率", t.bounceRatePercent, "%")}${stat("平均滞在", t.avgDurationSeconds, "秒")}</div>
 <h3>所見</h3>${commentHtml}
+${suggestionsSection(report.suggestions)}
 <div class="cols">
 <div><h3>流入の種類（訪問者）</h3>${rows(f.channels, "")}</div>
 <div><h3>よく見られたページ（表示回数）</h3>${rows(f.pages, "")}</div>
@@ -738,6 +937,8 @@ const PAGE_CSS = `
 .stat{border:1px solid var(--line);background:var(--card);padding:14px 16px;display:flex;flex-direction:column;gap:2px}
 .stat span{font-size:12px;color:var(--muted)}.stat .up{color:var(--up)}.stat .down{color:var(--down)}.stat strong{font-size:24px;font-weight:600;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
 .comment{margin:0;padding:14px 16px 14px 32px;border:1px solid var(--line);background:var(--card);font-size:13px;line-height:1.9}
+.ideas{margin:0;padding:14px 16px 14px 36px;border:1px solid var(--line);background:var(--card);font-size:13px;line-height:1.8}
+.ideas li+li{margin-top:8px}.ideas span{display:block;color:var(--muted)}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 24px}
 .cols th{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .heat{overflow-x:auto}.heat thead td{color:var(--muted)}.heat th{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
