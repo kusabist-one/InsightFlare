@@ -40,15 +40,19 @@
   var host = document.createElement("div");
   host.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;display:flex;justify-content:center;pointer-events:none";
   var shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML =
-    "<style>" +
+  // Sites with a strict Content-Security-Policy refuse <style> elements and
+  // style="" attributes, but allow styles set through script objects.
+  var sheet = new CSSStyleSheet();
+  sheet.replaceSync(
     ".bar{pointer-events:auto;font:13px/1.5 system-ui,-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:#fafafa;background:#171717;border:1px solid #404040;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;max-width:920px;box-shadow:0 6px 24px rgba(0,0,0,.35)}" +
     "b{color:#70bffe;font-weight:600}.muted{color:#a1a1a1}" +
     "button,select{font:inherit;color:#fafafa;background:#262626;border:1px solid #525252;border-radius:6px;padding:3px 10px;cursor:pointer}" +
     "button[aria-pressed=true]{background:#01659e;border-color:#4aacf3}" +
     "button:focus-visible,select:focus-visible{outline:2px solid #70bffe;outline-offset:1px}" +
-    ".err{color:#fe8b83}" +
-    "</style>" +
+    ".err{color:#fe8b83}",
+  );
+  shadow.adoptedStyleSheets = [sheet];
+  shadow.innerHTML =
     '<div class="bar" role="region" aria-label="ヒートマップ">' +
     "<b>ヒートマップ</b>" +
     '<span><button id="click" aria-pressed="true">クリック</button> <button id="scroll" aria-pressed="false">スクロール</button></span>' +
@@ -154,7 +158,7 @@
     var total = state.data.scroll.reduce(function (sum, n) {
       return sum + n;
     }, 0);
-    var html = "";
+    bands.textContent = "";
     if (total) {
       var reached = total;
       for (var bucket = 0; bucket <= 20; bucket++) {
@@ -162,14 +166,17 @@
         if (bucket > 0) reached -= state.data.scroll[bucket - 1];
         if (bucket % 2 !== 0 || bucket === 0) continue;
         var percent = Math.round((reached / total) * 100);
-        var top = (bucket / 20) * size.height;
-        html +=
-          '<div style="position:absolute;left:0;right:0;top:' + (top - 1) + 'px;border-top:2px dashed rgba(1,101,158,.9)">' +
-          '<span style="position:absolute;right:8px;top:-26px;font:600 12px/1.6 system-ui,sans-serif;color:#fff;background:#01659e;border-radius:4px;padding:1px 8px">' +
-          "ここまで見た人 " + percent + "%（ページの " + bucket * 5 + "%）</span></div>";
+        var line = document.createElement("div");
+        line.style.cssText =
+          "position:absolute;left:0;right:0;top:" + ((bucket / 20) * size.height - 1) + "px;border-top:2px dashed rgba(74,172,243,.95)";
+        var label = document.createElement("span");
+        label.style.cssText =
+          "position:absolute;right:8px;top:-26px;font:600 12px/1.6 system-ui,sans-serif;color:#fff;background:#01659e;border-radius:4px;padding:1px 8px";
+        label.textContent = "ここまで見た人 " + percent + "%（ページの " + bucket * 5 + "%）";
+        line.appendChild(label);
+        bands.appendChild(line);
       }
     }
-    bands.innerHTML = html;
     return total;
   }
 
