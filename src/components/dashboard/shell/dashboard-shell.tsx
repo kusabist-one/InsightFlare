@@ -130,7 +130,7 @@ const ADDON_LABELS = {
   },
 } as const;
 
-// Kusabist: an administrator chooses, per site, which pages the sidebar lists
+// Kusabist: whoever manages a site chooses which pages its sidebar lists
 // (the "sidebar" add-on on the addons branch). This asks that add-on which
 // pages to leave out. Until it answers, and whenever it cannot, every page is
 // listed. The last answer is kept in the browser so that the next visit starts
@@ -425,8 +425,14 @@ export function DashboardShell({
       href: `/addons/weekly-report/${addonSitePath}`,
       Icon: RiFileChartLine,
     },
-    // Where an administrator chooses what the menu lists; it cannot be hidden.
-    ...(user.systemRole === "admin"
+    // Where the people who manage a site choose what its menu lists; it cannot be hidden.
+    ...((
+      hasActiveSite
+        ? canManageActiveTeam
+        : teams.some((team) =>
+            canManageTeam(team.membershipRole, user.systemRole),
+          )
+    )
       ? [
           {
             key: "sidebar",
