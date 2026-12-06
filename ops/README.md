@@ -116,6 +116,7 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 
 - フォントは、本体と同じ JetBrains Mono です（`shared/jetbrains-mono-latin.woff2`。ライセンスは `shared/jetbrains-mono-LICENSE.txt`）。各アドオンが `…/_font.woff2` で配ります。
 - 明るい・暗いの切り替えは、本体の設定に合わせます（本体と同じホストで開いたとき）。
+- 合言葉のログイン画面は `loginPage()`、「サイトが見つかりません」などの短い案内は `messagePage()` で作ります。本体のサインインの画面と同じ、中央のカードの形です。
 - 新しいアドオンのページも、`shellPage()` で作ります。サイドバーの並びは、`shared/shell.js` の `ADDON_PAGES` です。
 
 ## アドオンをデプロイする

@@ -48,10 +48,10 @@ const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('insightflare-t
 const SHELL_CSS = `
 @font-face{font-family:"JetBrains Mono Variable";font-style:normal;font-display:swap;font-weight:100 800;src:url("__FONT__") format("woff2-variations")}
 :root{--bg:oklch(1 0 0);--fg:oklch(0.145 0 0);--card:oklch(1 0 0);--muted-bg:oklch(0.97 0 0);--muted:#696969;--line:oklch(0.922 0 0);
---sidebar:oklch(0.985 0 0);--accent:oklch(0.97 0 0);--brand:#01659e;--primary:oklch(0.6 0.15 244);--on-primary:oklch(0.98 0.02 244);
+--sidebar:oklch(0.985 0 0);--accent:oklch(0.97 0 0);--brand:#01659e;--primary:#036eac;--on-primary:#f3faff;
 --up:#03724f;--down:#c2272d;--warm:#c2571a;color-scheme:light}
 :root.dark{--bg:oklch(0.145 0 0);--fg:oklch(0.985 0 0);--card:oklch(0.205 0 0);--muted-bg:oklch(0.269 0 0);--muted:oklch(0.708 0 0);--line:oklch(1 0 0 / 10%);
---sidebar:oklch(0.205 0 0);--accent:oklch(0.269 0 0);--brand:#70bffe;--primary:#4aacf3;--on-primary:oklch(0.26 0.05 251);
+--sidebar:oklch(0.205 0 0);--accent:oklch(0.269 0 0);--brand:#70bffe;--primary:#4aacf3;--on-primary:#091c2f;
 --up:#3ad198;--down:#fe8b83;--warm:#f0935a;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "JetBrains Mono Variable","JetBrains Mono","Cascadia Mono",Consolas,"Hiragino Sans","Noto Sans JP",ui-monospace,monospace}
@@ -88,6 +88,69 @@ tr{border-bottom:1px solid var(--line)}th,td{padding-top:7px;padding-bottom:7px}
 .logo{margin:0 12px 0 4px;font-size:16px}.group,.side hr{display:none}
 .top{height:44px;padding:0 16px}.content{padding:16px}
 }`;
+
+// The small pages (login, messages): a centred card like the app's sign-in page.
+const CARD_CSS = `
+body{min-height:100vh;display:grid;place-items:center;background:var(--muted-bg)}
+:root.dark body{background:var(--bg)}
+.box{width:min(448px,calc(100vw - 32px));border:1px solid var(--line);background:var(--card);padding:40px 16px 32px}
+.brand{display:block;text-align:center;font-size:34px;font-weight:500;letter-spacing:-.5px;color:var(--brand);text-decoration:none;margin:0 0 40px;white-space:nowrap}
+@media(max-width:420px){.brand{font-size:26px}}
+.box h1{font-size:20px;line-height:28px;font-weight:500;letter-spacing:-.2px}
+.box p{font-size:12px;color:var(--muted);margin:8px 0 0}.box p.err{color:var(--down)}
+form{display:grid;gap:16px;margin-top:20px}label{display:grid;gap:8px;font-size:12px}
+input{font:inherit;font-size:12px;height:36px;width:100%;padding:0 12px;border:1px solid var(--line);background:transparent;color:inherit;border-radius:0}
+input:focus-visible{outline:2px solid var(--primary);outline-offset:-1px}
+button.btn{width:100%;justify-content:center;cursor:pointer;font-family:inherit}
+.actions{margin-top:24px;display:flex;gap:8px}`;
+
+/** A centred card: the frame for the login page and for short messages. */
+function cardPage({ status = 200, title, fontBase = "", home = "", inner }) {
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>${esc(title)} - Kusabist Insight</title>
+<script>${THEME_SCRIPT}</script>
+<style>${SHELL_CSS.replace("__FONT__", `${fontBase}${FONT_PATH}`)}${CARD_CSS}</style></head>
+<body><main class="box"><a class="brand" href="${home}">Kusabist Insight</a>
+<h1>${esc(title)}</h1>
+${inner}
+</main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex, nofollow",
+      "x-frame-options": "DENY",
+    },
+  });
+}
+
+/** A short message with a way back to the app (text is trusted markup-free text). */
+export function messagePage({ status, title, text, fontBase = "" }) {
+  return cardPage({
+    status,
+    title,
+    fontBase,
+    home: "/",
+    inner: `<p>${esc(text)}</p><div class="actions"><a class="btn" href="/">Kusabist Insight に戻る</a></div>`,
+  });
+}
+
+/** The passphrase form of an add-on's own (workers.dev) address. */
+export function loginPage({ label, failed = false, fontBase = "" }) {
+  return cardPage({
+    status: failed ? 401 : 200,
+    title: `${label}にサインイン`,
+    fontBase,
+    inner: `<p>合言葉を入れると、このブラウザで 30 日間開けます。</p>
+${failed ? '<p class="err" role="alert">合言葉が違います。</p>' : ""}
+<form method="post" action="/login">
+<input type="text" name="username" value="kusabist-insight-addon" autocomplete="username" hidden>
+<label>合言葉<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<button class="btn" type="submit">サインイン</button>
+</form>`,
+  });
+}
 
 const svg = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const BACK_ICON = '<path d="M7.828 11H20v2H7.828l5.364 5.364-1.414 1.414L4 12l7.778-7.778 1.414 1.414L7.828 11Z"/>';

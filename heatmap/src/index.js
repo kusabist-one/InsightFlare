@@ -21,7 +21,7 @@
  */
 import TRACKER from "./tracker.client.js";
 import VIEWER from "./viewer.client.js";
-import { FONT_PATH, esc, fontResponse, shellPage, sitePath } from "../../shared/shell.js";
+import { FONT_PATH, esc, fontResponse, loginPage, messagePage, shellPage, sitePath } from "../../shared/shell.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CLICKS_PER_REQUEST = 50;
@@ -46,7 +46,7 @@ export default {
         if (path === "/api/pages") return json(await pageList(env, url, access));
         const site = scopedSite(path, access);
         if (site) return htmlPage(await renderDashboard(env, url, access, site));
-        return site === null ? siteNotFound() : new Response("Not found", { status: 404 });
+        return site === null ? siteNotFound(env) : new Response("Not found", { status: 404 });
       });
     }
     if (pathname === "/health") return json({ ok: true });
@@ -62,7 +62,7 @@ export default {
     const access = await accessOf(request, url, env);
     if (!access) {
       // A person opening the dashboard gets the login page; a script gets a plain 401.
-      if (request.method === "GET" && pathname === "/") return loginPage();
+      if (request.method === "GET" && pathname === "/") return loginPage({ label: "ヒートマップ" });
       return new Response("Unauthorized", { status: 401 });
     }
     // Opened with ?token= (heatmap.sh open): keep the login and drop the token from the address bar.
@@ -160,34 +160,10 @@ function redirect(location, cookie) {
 async function login(request, env) {
   const form = await request.formData().catch(() => null);
   const given = String(form?.get("password") || "").trim();
-  if (!env.VIEW_TOKEN || !sameText(given, env.VIEW_TOKEN)) return loginPage(true);
+  if (!env.VIEW_TOKEN || !sameText(given, env.VIEW_TOKEN)) return loginPage({ label: "ヒートマップ", failed: true });
   return redirect("/", sessionCookie(await sessionValue(env), SESSION_SECONDS));
 }
 
-function loginPage(failed = false) {
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>ログイン - ヒートマップ - Kusabist Insight</title>
-<style>
-:root{--bg:#fff;--fg:#171717;--muted:#696969;--line:#d4d4d4;--brand:#01659e;--on:#fff;--err:#c2272d;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#404040;--brand:#4aacf3;--on:#04121c;--err:#fe8b83}}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-form{width:min(360px,calc(100vw - 32px));display:flex;flex-direction:column;gap:12px}
-h1{font-size:20px;margin:0;color:var(--brand)}p{margin:0;color:var(--muted);font-size:13px}.err{color:var(--err)}
-label{font-size:13px}input{font:inherit;width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
-button{font:inherit;font-weight:600;padding:9px 11px;border:0;border-radius:6px;background:var(--brand);color:var(--on);cursor:pointer}
-input:focus-visible,button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-</style></head><body><form method="post" action="/login">
-<h1>ヒートマップ</h1><p>Kusabist Insight · 合言葉を入れると、このブラウザで 30 日間開けます。</p>
-${failed ? '<p class="err" role="alert">合言葉が違います。</p>' : ""}
-<input type="text" name="username" value="insight-heatmap" autocomplete="username" hidden>
-<label>合言葉<input type="password" name="password" autocomplete="current-password" required autofocus></label>
-<button type="submit">開く</button>
-</form></body></html>`;
-  return new Response(html, {
-    status: failed ? 401 : 200,
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "x-frame-options": "DENY" },
-  });
-}
 
 /** Day in the reporting time zone, as YYYY-MM-DD. */
 export function dayOf(date, env, shiftDays = 0) {
@@ -279,8 +255,8 @@ export function scopedSite(path, access) {
   return access.sites.find((site) => site.teamSlug === match[1] && site.slug === match[2]) || null;
 }
 
-function siteNotFound() {
-  return ssoMessage(404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
+function siteNotFound(env) {
+  return ssoMessage(env, 404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
 }
 
 const MAX_TEAMS = 20;
@@ -323,16 +299,8 @@ export async function ssoAccess(request, env) {
   }
 }
 
-function ssoMessage(status, title, text) {
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>${title} - Kusabist Insight</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.8 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-main{max-width:420px;padding:16px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 12px}</style></head>
-<body><main><h1>${title}</h1><p>${text}</p><p><a href="/">Kusabist Insight へ</a></p></main></body></html>`;
-  return new Response(html, {
-    status,
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
-  });
+function ssoMessage(env, status, title, text) {
+  return messagePage({ status, title, text, fontBase: env.SSO_PREFIX });
 }
 
 /** Runs `page(path, access)` for someone logged in to the app; everyone else gets sent away. */
@@ -348,7 +316,7 @@ async function ssoRequest(request, env, url, page) {
     return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
   }
   if (role === "error") {
-    return ssoMessage(503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
+    return ssoMessage(env, 503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
   }
   if (rest === "") {
     return new Response(null, { status: 302, headers: { location: `${prefix}/`, "cache-control": "no-store" } });

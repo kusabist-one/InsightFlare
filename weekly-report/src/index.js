@@ -17,7 +17,7 @@
  *   WEBHOOK_URL_<NAME> (optional; where the sites read with INSIGHT_API_KEY_<NAME> go),
  *   WEBHOOK_SECRET (optional; signs the generic JSON format)
  */
-import { FONT_PATH, esc, fontResponse, shellPage, sitePath } from "../../shared/shell.js";
+import { FONT_PATH, esc, fontResponse, messagePage, shellPage, sitePath } from "../../shared/shell.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REPORT_TTL_SECONDS = 400 * 24 * 60 * 60;
@@ -40,7 +40,7 @@ export default {
         if (path === "/api/reports") return json(reports);
         const site = scopedSite(path, access);
         if (site) return htmlPage(renderPage(env, reports.filter((report) => report.siteId === site.id), true, access.sites, site));
-        return site === null ? siteNotFound() : new Response("Not found", { status: 404 });
+        return site === null ? siteNotFound(env) : new Response("Not found", { status: 404 });
       });
     }
     if (url.pathname === "/health") return json({ ok: true });
@@ -118,8 +118,8 @@ export function scopedSite(path, access) {
   return access.sites.find((site) => site.teamSlug === match[1] && site.slug === match[2]) || null;
 }
 
-function siteNotFound() {
-  return ssoMessage(404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
+function siteNotFound(env) {
+  return ssoMessage(env, 404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
 }
 
 const MAX_TEAMS = 20;
@@ -162,16 +162,8 @@ export async function ssoAccess(request, env) {
   }
 }
 
-function ssoMessage(status, title, text) {
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>${title} - Kusabist Insight</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.8 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-main{max-width:420px;padding:16px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 12px}</style></head>
-<body><main><h1>${title}</h1><p>${text}</p><p><a href="/">Kusabist Insight へ</a></p></main></body></html>`;
-  return new Response(html, {
-    status,
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
-  });
+function ssoMessage(env, status, title, text) {
+  return messagePage({ status, title, text, fontBase: env.SSO_PREFIX });
 }
 
 /** Runs `page(path, access)` for someone logged in to the app; everyone else gets sent away. */
@@ -187,7 +179,7 @@ async function ssoRequest(request, env, url, page) {
     return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
   }
   if (role === "error") {
-    return ssoMessage(503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
+    return ssoMessage(env, 503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
   }
   if (rest === "") {
     return new Response(null, { status: 302, headers: { location: `${prefix}/`, "cache-control": "no-store" } });
