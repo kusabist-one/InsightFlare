@@ -4,6 +4,7 @@
 
 - `ops/`：本体をデプロイ、更新するスクリプトと、運用のメモ（[ops/README.md](ops/README.md)）
   - 構成図：[ops/architecture.md](ops/architecture.md)
+- `gallery/`：動いているようすの画像集（[gallery/README.md](gallery/README.md)）。数字はすべて見本です
 - `weekly-report/`：週に一度、数字をまとめて Workers AI に所見を書かせ、Webhook に送る Worker（[weekly-report/README.md](weekly-report/README.md)）
 - `heatmap/`：クリックの位置とスクロールの深さを集めて、ページに重ねて見せる Worker（[heatmap/README.md](heatmap/README.md)）
 - `sidebar/`：本体のサイドバーに並べるページを、サイトごとに選ぶ Worker（[sidebar/README.md](sidebar/README.md)）

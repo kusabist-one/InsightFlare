@@ -1,0 +1,204 @@
+{
+ "siteId": "sample",
+ "generatedAt": "2026-12-06T16:05:07.850Z",
+ "model": "@cf/google/gemma-4-26b-a4b-it",
+ "facts": {
+  "site": {
+   "name": "サンプル（架空の数字）",
+   "domain": "example.com"
+  },
+  "period": "2026-11-30 〜 2026-12-06",
+  "comparedWith": "2026-11-23 〜 2026-11-29",
+  "totals": {
+   "visitors": {
+    "current": 412,
+    "previous": 305,
+    "changePercent": 35.1
+   },
+   "sessions": {
+    "current": 536,
+    "previous": 389,
+    "changePercent": 37.8
+   },
+   "views": {
+    "current": 1284,
+    "previous": 902,
+    "changePercent": 42.4
+   },
+   "bounceRatePercent": {
+    "current": 47,
+    "previous": 52
+   },
+   "avgDurationSeconds": {
+    "current": 73,
+    "previous": 61
+   }
+  },
+  "channels": [
+   {
+    "name": "organic_search",
+    "current": 188,
+    "previous": 171,
+    "changePercent": 9.9
+   },
+   {
+    "name": "direct",
+    "current": 121,
+    "previous": 98,
+    "changePercent": 23.5
+   },
+   {
+    "name": "social",
+    "current": 74,
+    "previous": 21,
+    "changePercent": 252.4
+   },
+   {
+    "name": "referral",
+    "current": 29,
+    "previous": 15,
+    "changePercent": 93.3
+   }
+  ],
+  "pages": [
+   {
+    "name": "/",
+    "current": 601,
+    "previous": 540,
+    "changePercent": 11.3
+   },
+   {
+    "name": "/news/why-kusabi",
+    "current": 322,
+    "previous": 96,
+    "changePercent": 235.4
+   },
+   {
+    "name": "/privacy",
+    "current": 44,
+    "previous": 38,
+    "changePercent": 15.8
+   }
+  ],
+  "referrers": [
+   {
+    "name": "google.com",
+    "visitors": 180
+   },
+   {
+    "name": "x.com",
+    "visitors": 66
+   }
+  ],
+  "events": [
+   {
+    "name": "cta_click",
+    "current": 58,
+    "previous": 41,
+    "changePercent": 41.5
+   },
+   {
+    "name": "contact_submit",
+    "current": 9,
+    "previous": 4,
+    "changePercent": 125
+   }
+  ],
+  "smallSample": false,
+  "heatmap": {
+   "views": {
+    "current": 1190,
+    "previous": 844,
+    "changePercent": 41
+   },
+   "clicks": {
+    "current": 356,
+    "previous": 251,
+    "changePercent": 41.8
+   },
+   "pages": [
+    {
+     "page": "/",
+     "views": {
+      "current": 566,
+      "previous": 508,
+      "changePercent": 11.4
+     },
+     "clicks": {
+      "current": 214,
+      "previous": 172,
+      "changePercent": 24.4
+     },
+     "reachedHalfPercent": 62,
+     "reachedEndPercent": 31
+    },
+    {
+     "page": "/news/why-kusabi",
+     "views": {
+      "current": 301,
+      "previous": 88,
+      "changePercent": 242
+     },
+     "clicks": {
+      "current": 97,
+      "previous": 43,
+      "changePercent": 125.6
+     },
+     "reachedHalfPercent": 78,
+     "reachedEndPercent": 54
+    },
+    {
+     "page": "/privacy",
+     "views": {
+      "current": 40,
+      "previous": 35,
+      "changePercent": 14.3
+     },
+     "clicks": {
+      "current": 6,
+      "previous": 8,
+      "changePercent": -25
+     },
+     "reachedHalfPercent": 45,
+     "reachedEndPercent": 22
+    }
+   ]
+  }
+ },
+ "comment": "- SNSからの流入が252.4%増加し、74となっています。\n- 表示回数は42.4%増加し、1284回となりました。\n- 問い合わせの数は125%増加し、9件ありました。\n- /news/why-kusabiのクリックは125.6%増加し、97回でした。\n- 次に、SNSからの流入経路の詳細を確かめるとよいです。",
+ "commentNote": null,
+ "suggestions": {
+  "period": "2026-11-09 〜 2026-12-06",
+  "weeks": 4,
+  "items": [
+   {
+    "kind": "form",
+    "finding": "cta_click のあったセッション 186 のうち、contact_submit まで進んだのは 14（7.5%）です。",
+    "proposal": "フォームの欄の数と、エラーの出し方を見直します。"
+   },
+   {
+    "kind": "drop",
+    "page": "/",
+    "finding": "/：ページの 30% から 40% までのあいだで、読んでいる表示が 79% から 51% に減っています（表示 2,040）。",
+    "proposal": "この位置の内容と、その前とのつながりを見直します。"
+   },
+   {
+    "kind": "bounce",
+    "finding": "直帰率が、その前の4週間の 37% から 49% に上がっています（セッション 1,904）。訪問者がいちばん増えた流入は「SNS」（169 から 498）です。",
+    "proposal": "流入元の文言と、入口のページの冒頭が合っているかを見直します。"
+   },
+   {
+    "kind": "device",
+    "page": "/",
+    "finding": "/：半分まで読まれた割合が、スマートフォンでは 38%（表示 1,310）、パソコンでは 64%（表示 690）です。",
+    "proposal": "スマートフォンでの冒頭の長さと、画像の大きさを見直します。"
+   },
+   {
+    "kind": "unclicked",
+    "page": "/news/why-kusabi",
+    "finding": "/news/why-kusabi：表示の 52% が最後まで読まれていますが、クリックは表示 880 に対して 31 です。",
+    "proposal": "ページの終わりに、次に進むリンク（問い合わせなど）を置きます。"
+   }
+  ]
+ }
+}
