@@ -13,7 +13,9 @@
 | コマンド | すること |
 | --- | --- |
 | `heatmap/heatmap.sh status` | 登録してあるサイトと、記録のあるページを見る |
-| `heatmap/heatmap.sh add-site www.example.com` | そのホストのページからの記録を受け付ける |
+| `heatmap/heatmap.sh add-site www.example.com [サイトのID]` | そのホストのページからの記録を受け付ける。サイトの ID を付けると、ひも付けも行う |
+| `heatmap/heatmap.sh link www.example.com <サイトのID>` | 本体でそのサイトを見られる人に、このホストのヒートマップを見せる |
+| `heatmap/heatmap.sh unlink www.example.com` | 管理者だけが見られるように戻す |
 | `heatmap/heatmap.sh remove-site www.example.com` | 受け付けをやめる。記録は残す |
 | `heatmap/heatmap.sh purge-site www.example.com` | 受け付けをやめて、記録もすべて消す |
 | `heatmap/heatmap.sh tag` | サイトに入れるタグを表示する |
@@ -32,7 +34,8 @@
 
 Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウントでログインしていれば、この URL をそのまま開けます。合言葉は要りません。
 
-- 開けるのは、本体の管理者（システムの役割が admin）だけです。ほかのアカウントには「管理者だけが見られます」と出ます。
+- 見られる範囲は、本体の権限に合わせます。管理者は、すべてのホストを見られます。ほかのアカウントは、本体で見られるサイトにひも付けたホストだけを見られます。チームのメンバーに付けたサイトの制限も、そのまま効きます。
+- ホストと本体のサイトは、`heatmap.sh link <ホスト名> <サイトのID>` でひも付けます。サイトの ID は、本体のタグの `siteId=` のうしろの値です。ひも付けていないホストは、管理者だけが見られます。
 - ログインしていないときは、本体のログイン画面に移ります。ログインしたあと、もう一度この URL を開きます。
 - この URL でできるのは、見ることだけです。
 - ページの上に、本体と、ほかのアドオンのページへのリンクが出ます。
@@ -75,7 +78,7 @@ Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウン�
 | `POST /c` | 記録の受け口。`Origin` が登録したホストのときだけ受け付けます | なし |
 | `GET /v.js` | ヒートマップを重ねて描くスクリプト | なし |
 | `GET /api/view` | 1ページ分の記録。`Origin` が登録したホストで、そのホスト用の期限つきの合言葉があるときだけ返します | 期限つきリンク |
-| `insight.kusabist.one/addons/heatmap/` | ダッシュボード（見るだけ）。`/api/pages` も同じ | 本体の管理者のログイン |
+| `insight.kusabist.one/addons/heatmap/` | ダッシュボード（見るだけ）。`/api/pages` も同じ | 本体のログイン。見られる範囲は本体の権限どおり |
 | `GET /` | ダッシュボード。ログインしていなければ、合言葉を入れる画面 | ログイン |
 | `POST /login`、`GET /logout` | ログインとログアウト | — |
 | `GET /api/pages` | ページの一覧 | ログイン |
@@ -86,7 +89,8 @@ Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウン�
 - 同じ表示の中でスクロールが深くなったら、タグは前の深さと新しい深さを送り、サーバーが数え直します。ID がなくても、1回の表示を1回と数えられます。
 - 古い記録は、受け口が 500 回に 1 回ほどの割合で消します。cron は使いません。このアカウントのプランでは cron が 5 本までで、空きがないためです。
 
-- `insight.kusabist.one/addons/heatmap*` は、この Worker に届きます（`wrangler.toml` の `routes`）。本体の Worker より、こちらが優先されます。届いた Cookie を、本体の `/api/private/session` に渡して（サービスバインディング `INSIGHT`）、管理者かどうかを確かめます。本体のコードは変えていません。上流の更新でこの窓口の形が変わると、開けなくなります。そのときは、`workers.dev` の合言葉のログインを使います。
+- `insight.kusabist.one/addons/heatmap*` は、この Worker に届きます（`wrangler.toml` の `routes`）。本体の Worker より、こちらが優先されます。届いた Cookie を、本体の `/api/private/session` と `/api/private/admin/sites` に渡して（サービスバインディング `INSIGHT`）、だれなのかと、どのサイトを見られるのかを本体に答えさせます。権限の判断は本体のもので、この Worker は答えに合わせて絞るだけです。本体のコードは変えていません。上流の更新でこれらの窓口の形が変わると、開けなくなります。
+- ひも付けは、ホスト名とサイトのドメインの一致では決めません。本体では、チームのオーナーが好きなドメインでサイトを作れるので、一致だけで見せると、ほかの人のヒートマップを見られてしまうためです。管理者が `link` で決めます。そのときは、`workers.dev` の合言葉のログインを使います。
 - 合言葉のログインは、このダッシュボードのホストにだけ置く Cookie（30 日）で覚えます。計測するサイトには、Cookie を置きません。この Cookie でできるのは見ることだけで、サイトの登録や削除はできません。
 
 ## 秘密の値

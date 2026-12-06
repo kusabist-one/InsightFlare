@@ -30,9 +30,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (env.SSO_HOST && url.hostname === env.SSO_HOST) {
-      return ssoRequest(request, env, url, async (path) => {
-        if (path === "/") return htmlPage(renderPage(await latestReports(env), true));
-        if (path === "/api/reports") return json(await latestReports(env));
+      return ssoRequest(request, env, url, async (path, access) => {
+        // Reports are stored under the app's site ids, so the app's answer filters them directly.
+        const allowed = new Set(access.sites.map((site) => site.id));
+        const reports = (await latestReports(env)).filter((report) => access.role === "admin" || allowed.has(report.siteId));
+        if (path === "/") return htmlPage(renderPage(reports, true));
+        if (path === "/api/reports") return json(reports);
         return new Response("Not found", { status: 404 });
       });
     }
@@ -89,8 +92,9 @@ function json(value, status = 200) {
 // ── SSO: the same pages under the app's host ─────────────────────────────
 //
 // On SSO_HOST the app's login cookie reaches this Worker. Nothing here is
-// public: every request is checked with the app, and only its administrators
-// get in. Only reading is offered on this host.
+// public: every request is checked with the app. Administrators see everything;
+// other accounts see what belongs to the sites the app lets them see. Only
+// reading is offered on this host.
 
 const ADDON_PAGES = [
   ["/", "Kusabist Insight"],
@@ -106,23 +110,43 @@ function addonNav(current) {
   return `<nav class="lead" aria-label="Kusabist Insight">${links}</nav>`;
 }
 
-/** Asks the app who the cookie belongs to: "admin", "user", "anonymous" or "error". */
-export async function ssoRole(request, env) {
+const MAX_TEAMS = 20;
+
+/**
+ * Asks the app who the cookie belongs to and which sites that person may see.
+ * role is "admin", "user", "anonymous" or "error"; sites are the app's own
+ * answer, so team membership and per-member site limits apply here unchanged.
+ */
+export async function ssoAccess(request, env) {
+  const none = (role) => ({ role, sites: [] });
   const cookie = request.headers.get("cookie");
-  if (!cookie) return "anonymous";
-  if (!env.INSIGHT) return "error";
+  if (!cookie) return none("anonymous");
+  if (!env.INSIGHT) return none("error");
+  const ask = (path) =>
+    env.INSIGHT.fetch(new Request(`https://${env.SSO_HOST}${path}`, { headers: { cookie, accept: "application/json" } }));
   try {
-    const response = await env.INSIGHT.fetch(
-      new Request(`https://${env.SSO_HOST}/api/private/session`, { headers: { cookie, accept: "application/json" } }),
-    );
-    if (response.status === 401 || response.status === 403) return "anonymous";
-    if (!response.ok) return "error";
+    const response = await ask("/api/private/session");
+    if (response.status === 401 || response.status === 403) return none("anonymous");
+    if (!response.ok) return none("error");
     const body = await response.json();
     const user = body?.ok === true ? body.data?.user : null;
-    if (!user?.id) return "anonymous";
-    return user.systemRole === "admin" ? "admin" : "user";
+    if (!user?.id) return none("anonymous");
+    const role = user.systemRole === "admin" ? "admin" : "user";
+    const teams = (Array.isArray(body.data.teams) ? body.data.teams : []).slice(0, MAX_TEAMS);
+    const lists = await Promise.all(
+      teams.map(async (team) => {
+        const sites = await ask(`/api/private/admin/sites?teamId=${encodeURIComponent(team.id)}`);
+        // No access to a team simply means none of its sites.
+        if (sites.status === 401 || sites.status === 403) return [];
+        if (!sites.ok) throw new Error("sites");
+        const data = (await sites.json())?.data;
+        return Array.isArray(data) ? data : [];
+      }),
+    );
+    const sites = lists.flat().filter((site) => typeof site?.id === "string").map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || "") }));
+    return { role, sites };
   } catch {
-    return "error";
+    return none("error");
   }
 }
 
@@ -138,19 +162,17 @@ main{max-width:420px;padding:16px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 
   });
 }
 
-/** Runs `page(path)` for an administrator; everyone else gets sent away. */
+/** Runs `page(path, access)` for someone logged in to the app; everyone else gets sent away. */
 async function ssoRequest(request, env, url, page) {
   const prefix = env.SSO_PREFIX;
   const rest = prefix && url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : null;
   if (rest === null || (rest && !rest.startsWith("/"))) return new Response("Not found", { status: 404 });
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-  const role = await ssoRole(request, env);
+  const access = await ssoAccess(request, env);
+  const { role } = access;
   if (role === "anonymous") {
     // The app shows its login page there; come back to this address afterwards.
     return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
-  }
-  if (role === "user") {
-    return ssoMessage(403, "管理者だけが見られます", "このページは、Kusabist Insight の管理者のアカウントで開けます。");
   }
   if (role === "error") {
     return ssoMessage(503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
@@ -158,7 +180,7 @@ async function ssoRequest(request, env, url, page) {
   if (rest === "") {
     return new Response(null, { status: 302, headers: { location: `${prefix}/`, "cache-control": "no-store" } });
   }
-  return page(rest);
+  return page(rest, access);
 }
 
 // ── Periods ──────────────────────────────────────────────────────────────

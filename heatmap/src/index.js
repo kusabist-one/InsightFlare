@@ -39,9 +39,9 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     if (env.SSO_HOST && url.hostname === env.SSO_HOST) {
-      return ssoRequest(request, env, url, async (path) => {
-        if (path === "/") return htmlPage(await renderDashboard(env, url, true));
-        if (path === "/api/pages") return json(await pageList(env, url));
+      return ssoRequest(request, env, url, async (path, access) => {
+        if (path === "/") return htmlPage(await renderDashboard(env, url, access));
+        if (path === "/api/pages") return json(await pageList(env, url, access));
         return new Response("Not found", { status: 404 });
       });
     }
@@ -68,8 +68,8 @@ export default {
     // another web page cannot make this browser do it.
     if (access === "cookie" && request.method !== "GET") return new Response("Forbidden", { status: 403 });
     if (pathname === "/api/sites") return sites(request, env, url);
-    if (request.method === "GET" && pathname === "/api/pages") return json(await pageList(env, url));
-    if (request.method === "GET" && pathname === "/") return htmlPage(await renderDashboard(env, url, false));
+    if (request.method === "GET" && pathname === "/api/pages") return json(await pageList(env, url, null));
+    if (request.method === "GET" && pathname === "/") return htmlPage(await renderDashboard(env, url, null));
     return new Response("Not found", { status: 404 });
   },
 };
@@ -253,8 +253,9 @@ export async function validViewToken(env, host, token, now = Date.now()) {
 // ── SSO: the same pages under the app's host ─────────────────────────────
 //
 // On SSO_HOST the app's login cookie reaches this Worker. Nothing here is
-// public: every request is checked with the app, and only its administrators
-// get in. Only reading is offered on this host.
+// public: every request is checked with the app. Administrators see everything;
+// other accounts see what belongs to the sites the app lets them see. Only
+// reading is offered on this host.
 
 const ADDON_PAGES = [
   ["/", "Kusabist Insight"],
@@ -270,23 +271,43 @@ function addonNav(current) {
   return `<nav class="lead" aria-label="Kusabist Insight">${links}</nav>`;
 }
 
-/** Asks the app who the cookie belongs to: "admin", "user", "anonymous" or "error". */
-export async function ssoRole(request, env) {
+const MAX_TEAMS = 20;
+
+/**
+ * Asks the app who the cookie belongs to and which sites that person may see.
+ * role is "admin", "user", "anonymous" or "error"; sites are the app's own
+ * answer, so team membership and per-member site limits apply here unchanged.
+ */
+export async function ssoAccess(request, env) {
+  const none = (role) => ({ role, sites: [] });
   const cookie = request.headers.get("cookie");
-  if (!cookie) return "anonymous";
-  if (!env.INSIGHT) return "error";
+  if (!cookie) return none("anonymous");
+  if (!env.INSIGHT) return none("error");
+  const ask = (path) =>
+    env.INSIGHT.fetch(new Request(`https://${env.SSO_HOST}${path}`, { headers: { cookie, accept: "application/json" } }));
   try {
-    const response = await env.INSIGHT.fetch(
-      new Request(`https://${env.SSO_HOST}/api/private/session`, { headers: { cookie, accept: "application/json" } }),
-    );
-    if (response.status === 401 || response.status === 403) return "anonymous";
-    if (!response.ok) return "error";
+    const response = await ask("/api/private/session");
+    if (response.status === 401 || response.status === 403) return none("anonymous");
+    if (!response.ok) return none("error");
     const body = await response.json();
     const user = body?.ok === true ? body.data?.user : null;
-    if (!user?.id) return "anonymous";
-    return user.systemRole === "admin" ? "admin" : "user";
+    if (!user?.id) return none("anonymous");
+    const role = user.systemRole === "admin" ? "admin" : "user";
+    const teams = (Array.isArray(body.data.teams) ? body.data.teams : []).slice(0, MAX_TEAMS);
+    const lists = await Promise.all(
+      teams.map(async (team) => {
+        const sites = await ask(`/api/private/admin/sites?teamId=${encodeURIComponent(team.id)}`);
+        // No access to a team simply means none of its sites.
+        if (sites.status === 401 || sites.status === 403) return [];
+        if (!sites.ok) throw new Error("sites");
+        const data = (await sites.json())?.data;
+        return Array.isArray(data) ? data : [];
+      }),
+    );
+    const sites = lists.flat().filter((site) => typeof site?.id === "string").map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || "") }));
+    return { role, sites };
   } catch {
-    return "error";
+    return none("error");
   }
 }
 
@@ -302,19 +323,17 @@ main{max-width:420px;padding:16px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 
   });
 }
 
-/** Runs `page(path)` for an administrator; everyone else gets sent away. */
+/** Runs `page(path, access)` for someone logged in to the app; everyone else gets sent away. */
 async function ssoRequest(request, env, url, page) {
   const prefix = env.SSO_PREFIX;
   const rest = prefix && url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : null;
   if (rest === null || (rest && !rest.startsWith("/"))) return new Response("Not found", { status: 404 });
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-  const role = await ssoRole(request, env);
+  const access = await ssoAccess(request, env);
+  const { role } = access;
   if (role === "anonymous") {
     // The app shows its login page there; come back to this address afterwards.
     return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
-  }
-  if (role === "user") {
-    return ssoMessage(403, "管理者だけが見られます", "このページは、Kusabist Insight の管理者のアカウントで開けます。");
   }
   if (role === "error") {
     return ssoMessage(503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
@@ -322,7 +341,7 @@ async function ssoRequest(request, env, url, page) {
   if (rest === "") {
     return new Response(null, { status: 302, headers: { location: `${prefix}/`, "cache-control": "no-store" } });
   }
-  return page(rest);
+  return page(rest, access);
 }
 
 // ── Collect ──────────────────────────────────────────────────────────────
@@ -452,15 +471,22 @@ async function view(request, env, url) {
 
 async function sites(request, env, url) {
   if (request.method === "GET") {
-    const rows = await env.DB.prepare("SELECT host, created_at FROM sites ORDER BY host").all();
+    const rows = await env.DB.prepare("SELECT host, site_id, created_at FROM sites ORDER BY host").all();
     return json({ sites: rows.results });
   }
   const host = normalizeHost(url.searchParams.get("host"));
   if (!host) return json({ error: "host には、ページのホスト名（www.example.com）を指定します。" }, 400);
   if (request.method === "PUT") {
+    // site = the app's site id this host belongs to; "" removes the link.
+    const site = url.searchParams.get("site");
+    if (site !== null && !/^[A-Za-z0-9_-]{0,64}$/.test(site)) {
+      return json({ error: "site には、Kusabist Insight のサイトの ID を指定します。" }, 400);
+    }
     await env.DB.prepare("INSERT OR IGNORE INTO sites (host) VALUES (?)").bind(host).run();
+    if (site !== null) await env.DB.prepare("UPDATE sites SET site_id = ? WHERE host = ?").bind(site || null, host).run();
     await registeredHosts(env, true);
-    return json({ ok: true, host });
+    const row = await env.DB.prepare("SELECT host, site_id FROM sites WHERE host = ?").bind(host).first();
+    return json({ ok: true, host, siteId: row?.site_id || "" });
   }
   if (request.method === "DELETE") {
     const purge = url.searchParams.get("purge") === "1";
@@ -476,11 +502,15 @@ async function sites(request, env, url) {
   return new Response(null, { status: 405 });
 }
 
-async function pageList(env, url) {
+/**
+ * access = null: everything (passphrase login, CLI). Otherwise what the app
+ * allows: administrators everything, others the hosts linked to their sites.
+ */
+async function pageList(env, url, access) {
   const days = Math.max(1, Math.min(180, Number(url.searchParams.get("days")) || 30));
   const since = dayOf(new Date(), env, -(days - 1));
   const [siteRows, viewRows, clickRows] = await env.DB.batch([
-    env.DB.prepare("SELECT host FROM sites ORDER BY host"),
+    env.DB.prepare("SELECT host, site_id FROM sites ORDER BY host"),
     env.DB.prepare("SELECT host, path, device, SUM(n) AS n FROM scrolls WHERE day >= ? GROUP BY host, path, device").bind(since),
     env.DB.prepare("SELECT host, path, device, SUM(n) AS n FROM clicks WHERE day >= ? GROUP BY host, path, device").bind(since),
   ]);
@@ -502,11 +532,16 @@ async function pageList(env, url) {
     entry.clicks += row.n;
     entry.byDevice[row.device].clicks += row.n;
   }
+  const everything = !access || access.role === "admin";
+  const allowedIds = new Set(access ? access.sites.map((site) => site.id) : []);
+  const visible = siteRows.results.filter((row) => everything || (row.site_id && allowedIds.has(row.site_id)));
+  const hosts = new Set(visible.map((row) => row.host));
   return {
     days,
     since,
-    sites: siteRows.results.map((row) => row.host),
-    pages: [...pages.values()].sort((a, b) => a.host.localeCompare(b.host) || b.views - a.views),
+    sites: visible.map((row) => row.host),
+    links: Object.fromEntries(visible.map((row) => [row.host, row.site_id || ""])),
+    pages: [...pages.values()].filter((p) => hosts.has(p.host)).sort((a, b) => a.host.localeCompare(b.host) || b.views - a.views),
   };
 }
 
@@ -524,9 +559,21 @@ const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const num = (n) => Number(n || 0).toLocaleString("ja-JP");
 
-async function renderDashboard(env, url, sso) {
+const bareHost = (value) => String(value || "").toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/^www\./, "");
+
+async function renderDashboard(env, url, access) {
+  const sso = Boolean(access);
+  // Only someone who sees everything is shown how the sites are set up.
+  const manages = !access || access.role === "admin";
   const tagOrigin = env.PUBLIC_URL || url.origin;
-  const data = await pageList(env, url);
+  const data = await pageList(env, url, access);
+  const linkNote = (host) => {
+    if (!manages) return "";
+    if (data.links[host]) return '<p class="tag">Kusabist Insight のサイトとひも付け済みです。そのサイトを見られる人が、このヒートマップも見られます。</p>';
+    const match = (access?.sites || []).find((site) => bareHost(site.domain) === bareHost(host));
+    const command = match ? `heatmap.sh link ${esc(host)} ${esc(match.id)}` : `heatmap.sh link ${esc(host)} &lt;サイトのID&gt;`;
+    return `<p class="tag">Kusabist Insight のサイトとひも付けていません。今は管理者だけが見られます。ひも付けるには：<code>${command}</code>${match ? `（${esc(match.name)}）` : ""}</p>`;
+  };
   const sections = [];
   for (const host of data.sites) {
     const token = await viewToken(env, host);
@@ -539,7 +586,7 @@ async function renderDashboard(env, url, sso) {
       })
       .join("");
     sections.push(`<section><h2>${esc(host)}</h2>
-<p class="tag">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>
+${linkNote(host)}${manages ? `<p class="tag">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>` : ""}
 ${
   rows
     ? `<table><thead><tr><th>ページ</th><td>表示</td><td>クリック</td><td>スマホ<br>表示 / クリック</td><td>タブレット</td><td>パソコン</td></tr></thead><tbody>${rows}</tbody></table>`
@@ -566,6 +613,6 @@ a{color:var(--brand)}
 ${sso ? addonNav("/addons/heatmap/") : '<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a></p>'}
 <p class="lead">直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
 <p class="lead">窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。</p>
-${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : '<section><p class="empty">サイトが登録されていません。heatmap.sh add-site で登録します。</p></section>'}
+${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : `<section><p class="empty">${manages ? "サイトが登録されていません。heatmap.sh add-site で登録します。" : "このアカウントで見られるヒートマップは、まだありません。"}</p></section>`}
 </main></body></html>`;
 }

@@ -3,7 +3,11 @@
 # Usage: insight-addons/heatmap/heatmap.sh <command>
 #
 #   status                  registered sites, and pages with data (last 30 days)
-#   add-site HOST           let pages on HOST send data (e.g. www.example.com)
+#   add-site HOST [SITE_ID] let pages on HOST send data (e.g. www.example.com);
+#                           SITE_ID links it to a Kusabist Insight site (see link)
+#   link HOST SITE_ID       people who may see that site in Kusabist Insight may
+#                           see this host's heatmaps (SITE_ID = siteId in its tag)
+#   unlink HOST             only administrators may see this host's heatmaps
 #   remove-site HOST        stop accepting data from HOST; what was recorded stays
 #   purge-site HOST         remove HOST and delete everything recorded for it
 #   tag                     print the script tag to put on a site
@@ -50,6 +54,14 @@ if d.get("error"): print(d["error"]); sys.exit(1)
 print(sys.argv[1] % d)' "$1"
 }
 
+site_arg() {
+  if ! printf '%s' "${1:-}" | grep -Eq '^[A-Za-z0-9_-]{1,64}$'; then
+    echo "サイトの ID を付けます。Kusabist Insight のタグの siteId= のうしろの値です。" >&2
+    exit 1
+  fi
+  printf '%s' "$1"
+}
+
 cmd="${1:-status}"
 case "$cmd" in
 status)
@@ -61,16 +73,30 @@ if not d["sites"]: print("  （なし）heatmap.sh add-site で登録します")
 for host in d["sites"]:
     pages = [p for p in d["pages"] if p["host"] == host]
     print("  %s  ページ %d、表示 %d、クリック %d（直近 %d 日）" % (host, len(pages), sum(p["views"] for p in pages), sum(p["clicks"] for p in pages), d["days"]))
+    link = d.get("links", {}).get(host)
+    print("    見られる人: %s" % ("Insight のサイト %s を見られる人" % link if link else "管理者だけ（heatmap.sh link でひも付けます）"))
     for p in pages[:10]:
         print("    %-40s 表示 %6d  クリック %6d" % (p["path"], p["views"], p["clicks"]))
     if len(pages) > 10: print("    … ほか %d ページ（heatmap.sh open で全部見られます）" % (len(pages) - 10))'
   ;;
 add-site)
   host="$(host_arg "${2:-}")"
-  worker PUT "/api/sites?host=$host" | show "登録しました：%(host)s"
+  site=""
+  if [ -n "${3:-}" ]; then site="&site=$(site_arg "$3")"; fi
+  worker PUT "/api/sites?host=$host$site" | show "登録しました：%(host)s"
   echo "このサイトの全ページに、次のタグを入れます。"
   echo "  <script src=\"$WORKER_URL/h.js\" defer></script>"
   echo "www のあり・なしは別のホストです。両方で開けるサイトは、両方を登録します。"
+  ;;
+link)
+  host="$(host_arg "${2:-}")"
+  site="$(site_arg "${3:-}")"
+  worker PUT "/api/sites?host=$host&site=$site" | show "ひも付けました：%(host)s → %(siteId)s"
+  echo "Kusabist Insight でこのサイトを見られる人が、このホストのヒートマップも見られます。"
+  ;;
+unlink)
+  host="$(host_arg "${2:-}")"
+  worker PUT "/api/sites?host=$host&site=" | show "ひも付けを外しました：%(host)s（管理者だけが見られます）"
   ;;
 remove-site)
   host="$(host_arg "${2:-}")"
@@ -94,11 +120,11 @@ open)
   open "$WORKER_URL/?token=$(view_token)"
   ;;
 help | -h | --help)
-  sed -n '2,10p' "$DIR/heatmap.sh" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$DIR/heatmap.sh" | sed 's/^# \{0,1\}//'
   ;;
 *)
   echo "知らないコマンドです: $cmd" >&2
-  sed -n '3,10p' "$DIR/heatmap.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,14p' "$DIR/heatmap.sh" | sed 's/^# \{0,1\}//' >&2
   exit 1
   ;;
 esac

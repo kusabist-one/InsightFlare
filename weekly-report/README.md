@@ -31,14 +31,14 @@ Kusabist Insight の数字を週に一度まとめ、Workers AI に所見を書�
 
 Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウントでログインしていれば、<https://insight.kusabist.one/addons/weekly-report/> をそのまま開けます。合言葉は要りません。
 
-- 開けるのは、本体の管理者（システムの役割が admin）だけです。ほかのアカウントには「管理者だけが見られます」と出ます。
+- 見られる範囲は、本体の権限に合わせます。管理者は、すべてのサイトのレポートを見られます。ほかのアカウントは、本体で見られるサイトのレポートだけを見られます。チームのメンバーに付けたサイトの制限も、そのまま効きます。
 - ログインしていないときは、本体のログイン画面に移ります。ログインしたあと、もう一度この URL を開きます。
 - この URL でできるのは、見ることだけです。
 - ページの上に、本体と、ほかのアドオンのページへのリンクが出ます。
 
 `report.sh open` は、`workers.dev` の住所を、合言葉つきで開きます。本体にログインできないときに使います。
 
-`insight.kusabist.one/addons/weekly-report*` は、この Worker に届きます（`wrangler.toml` の `routes`）。届いた Cookie を、本体の `/api/private/session` に渡して（サービスバインディング `INSIGHT`）、管理者かどうかを確かめます。本体のコードは変えていません。
+`insight.kusabist.one/addons/weekly-report*` は、この Worker に届きます（`wrangler.toml` の `routes`）。届いた Cookie を、本体の `/api/private/session` と `/api/private/admin/sites` に渡して（サービスバインディング `INSIGHT`）、だれなのかと、どのサイトを見られるのかを本体に答えさせます。レポートは本体のサイトの ID で保存しているので、その答えでそのまま絞ります。本体のコードは変えていません。
 
 ## 仕組み
 
