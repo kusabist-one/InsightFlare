@@ -404,7 +404,7 @@ const SYSTEM_PROMPT = `あなたは、ウェブサイトのアクセス解析の
 - events に contact_submit があれば、問い合わせの数として必ず触れる。
 - smallSample が true のときは、最初の行で、数が少ないので割合の変化は参考ていどだと断る。
 - 指標や流入の種類は日本語で書く（visitors=訪問者、sessions=セッション、views=表示回数、organic_search=検索、direct=直接、social=SNS、referral=他サイトからのリンク）。ページのパスとイベント名は、そのまま書く。
-- heatmap があるときは、1行だけ、ヒートマップの数字に触れる。表示の多いページの reachedEndPercent（最後まで読まれた割合）か、clicks（クリック）の変化を書く。reachedEndPercent が null のページには触れない。heatmap の views は、ヒートマップのタグが数えた表示回数で、totals の views とは数え方が違うので、2つを比べたり足したりしない。
+- heatmap があるときは、1行だけ、ヒートマップの数字に触れる。表示の多いページの reachedEndPercent か、clicks の変化を書く。reachedEndPercent が null のページには触れない。項目の名前は日本語で書き、英語の名前は書かない（reachedEndPercent=最後まで読まれた割合、reachedHalfPercent=半分まで読まれた割合、clicks=クリック）。heatmap の views は、ヒートマップのタグが数えた表示回数で、totals の views とは数え方が違うので、2つを比べたり足したりしない。
 - 原因の推測や助言は書かない。最後の1行だけ、次に確かめるとよい点を1つ挙げてよい。
 - 箇条書きのほかには、前置きも見出しも書かない。`;
 
