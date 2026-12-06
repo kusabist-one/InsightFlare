@@ -5,6 +5,7 @@
 # The add-on's wrangler.toml may carry two comment lines that this script reads:
 #   # ops:secrets = NAME_A NAME_B     secrets that must exist on the Worker
 #   # ops:health = https://…/health   URL that must answer 200 after the deploy
+#   # ops:d1 = database-name          D1 database whose migrations/ are applied first
 set -euo pipefail
 
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,6 +22,13 @@ setting() { sed -n "s/^# ops:$1 = //p" wrangler.toml | head -1; }
 
 if [ -n "$(git status --porcelain -- .)" ]; then
   echo "Note: $name has uncommitted changes; what is deployed will differ from the branch."
+fi
+
+# Migrations go first so that the new code never meets an old schema.
+database="$(setting d1)"
+if [ -n "$database" ]; then
+  echo "==> Applying D1 migrations to $database"
+  CI=true wrangler d1 migrations apply "$database" --remote
 fi
 
 echo "==> Deploying $name"

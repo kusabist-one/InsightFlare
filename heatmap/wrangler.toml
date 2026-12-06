@@ -1,0 +1,34 @@
+name = "insight-heatmap"
+main = "src/index.js"
+compatibility_date = "2026-03-01"
+workers_dev = true
+preview_urls = false
+
+# Read by ops/deploy-addon.sh and ops/status.sh
+# ops:secrets = VIEW_TOKEN
+# ops:health = https://insight-heatmap.kusabist.workers.dev/health
+# ops:d1 = insight-heatmap
+
+# The two browser scripts are served as text, not bundled into the Worker.
+[[rules]]
+type = "Text"
+globs = ["**/*.client.js"]
+fallthrough = false
+
+# No cron: the account's plan allows five cron triggers and they are in use.
+# Old data is deleted while collecting instead (see CLEANUP_CHANCE in src/index.js).
+[triggers]
+crons = []
+
+[vars]
+TIME_ZONE_OFFSET_HOURS = "9"
+RETENTION_DAYS = "180"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "insight-heatmap"
+database_id = "9e06fbab-4164-4df6-9f7e-5f103c108e55"
+migrations_dir = "migrations"
+
+[observability.logs]
+enabled = true

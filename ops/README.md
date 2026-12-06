@@ -102,7 +102,9 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 insight-addons/ops/deploy-addon.sh weekly-report
 ```
 
-フォルダの `wrangler.toml` をデプロイし、必要なシークレットがあるかと、動作確認の URL が 200 を返すかを確かめます。確かめる内容は、`wrangler.toml` の中の `# ops:secrets = …` と `# ops:health = …` の行に書きます。新しいアドオンを足すときは、フォルダを作り、この2行を入れます。
+フォルダの `wrangler.toml` をデプロイし、必要なシークレットがあるかと、動作確認の URL が 200 を返すかを確かめます。確かめる内容は、`wrangler.toml` の中の `# ops:secrets = …` と `# ops:health = …` の行に書きます。`# ops:d1 = <データベース名>` の行があると、デプロイの前に `migrations/` を適用します。新しいアドオンを足すときは、フォルダを作り、これらの行を入れます。
+
+このアカウントは Workers の無料プランです。cron は、アカウント全体で 5 本までで、いまは空きがありません。新しいアドオンに cron は足せません。
 
 wrangler は、本体の `node_modules` にあるものを使います。アドオンのフォルダの中では、`../ops/wrangler.sh` で呼べます。
 
