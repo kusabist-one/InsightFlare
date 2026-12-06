@@ -259,7 +259,14 @@ export function LoginForm({
       }
       setRedirecting(true);
       loginSucceeded = true;
-      navigateWithTransition(router, payload.data.next || `/${locale}/app`);
+      const next = payload.data.next || `/${locale}/app`;
+      // Kusabist: the add-on pages are separate Workers under /addons/, outside
+      // this app's router, so returning to one needs a real page load.
+      if (next.startsWith("/addons/")) {
+        window.location.assign(next);
+        return;
+      }
+      navigateWithTransition(router, next);
     } catch (error) {
       const message = error instanceof Error ? error.message : failedLabel;
       if (mountedRef.current) toast.error(message || failedLabel);
