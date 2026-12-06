@@ -96,6 +96,17 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 
 復元ポイントから後に記録された訪問は消えます。戻せるのは30日前までです。
 
+## アドオンのページ
+
+本体に管理者でログインしていれば、次の URL で開けます。
+
+| ページ | URL |
+| --- | --- |
+| ヒートマップ | <https://insight.kusabist.one/addons/heatmap/> |
+| 週次レポート | <https://insight.kusabist.one/addons/weekly-report/> |
+
+`insight.kusabist.one/addons/<名前>*` は、それぞれのアドオンの Worker に届きます。本体の画面には、これらへのリンクはありません（本体のコードを変えないためです）。ブックマークしておきます。新しいアドオンにページを足すときは、同じ形の `routes`、`INSIGHT` のバインディング、`SSO_HOST`、`SSO_PREFIX` を `wrangler.toml` に入れ、`src/index.js` の `ADDON_PAGES` に行を足します（各アドオンに同じ一覧があります）。
+
 ## アドオンをデプロイする
 
 ```bash

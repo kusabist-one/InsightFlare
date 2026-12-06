@@ -8,12 +8,23 @@ preview_urls = false
 # ops:secrets = INSIGHT_API_KEY VIEW_TOKEN
 # ops:health = https://insight-weekly-report.kusabist.workers.dev/health
 
+# The report page is also served under the app's own host, where the app's
+# login cookie reaches it (see "SSO" in src/index.js).
+routes = [{ pattern = "insight.kusabist.one/addons/weekly-report*", zone_name = "kusabist.one" }]
+
+# Asks the app whether the visitor is logged in.
+[[services]]
+binding = "INSIGHT"
+service = "insightflare"
+
 # Mondays 09:00 JST (cron is in UTC)
 [triggers]
 crons = ["0 0 * * MON"]
 
 [vars]
 INSIGHT_BASE_URL = "https://insight.kusabist.one"
+SSO_HOST = "insight.kusabist.one"
+SSO_PREFIX = "/addons/weekly-report"
 TIME_ZONE_OFFSET_HOURS = "9"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 

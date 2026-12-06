@@ -9,6 +9,16 @@ preview_urls = false
 # ops:health = https://insight-heatmap.kusabist.workers.dev/health
 # ops:d1 = insight-heatmap
 
+# The dashboard is also served under the app's own host, where the app's login
+# cookie reaches it (see "SSO" in src/index.js). The tag and the collector stay
+# on workers.dev.
+routes = [{ pattern = "insight.kusabist.one/addons/heatmap*", zone_name = "kusabist.one" }]
+
+# Asks the app whether the visitor is logged in.
+[[services]]
+binding = "INSIGHT"
+service = "insightflare"
+
 # The two browser scripts are served as text, not bundled into the Worker.
 [[rules]]
 type = "Text"
@@ -21,6 +31,9 @@ fallthrough = false
 crons = []
 
 [vars]
+PUBLIC_URL = "https://insight-heatmap.kusabist.workers.dev"
+SSO_HOST = "insight.kusabist.one"
+SSO_PREFIX = "/addons/heatmap"
 TIME_ZONE_OFFSET_HOURS = "9"
 RETENTION_DAYS = "180"
 

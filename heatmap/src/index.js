@@ -12,7 +12,11 @@
  *           days) or sent as a bearer token. The cookie is only for this
  *           dashboard; measured sites never get one.
  *
- * Bindings: DB (D1)   Vars: TIME_ZONE_OFFSET_HOURS, RETENTION_DAYS
+ * SSO:      under SSO_HOST + SSO_PREFIX the dashboard opens for whoever is
+ *           logged in to the app as an administrator (read only)
+ *
+ * Bindings: DB (D1), INSIGHT (the app, for the login check)
+ * Vars:     TIME_ZONE_OFFSET_HOURS, RETENTION_DAYS, PUBLIC_URL, SSO_HOST, SSO_PREFIX
  * Secrets:  VIEW_TOKEN
  */
 import TRACKER from "./tracker.client.js";
@@ -34,6 +38,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
+    if (env.SSO_HOST && url.hostname === env.SSO_HOST) {
+      return ssoRequest(request, env, url, async (path) => {
+        if (path === "/") return htmlPage(await renderDashboard(env, url, true));
+        if (path === "/api/pages") return json(await pageList(env, url));
+        return new Response("Not found", { status: 404 });
+      });
+    }
     if (pathname === "/health") return json({ ok: true });
     if (request.method === "GET" && pathname === "/h.js") return script(TRACKER, url);
     if (request.method === "GET" && pathname === "/v.js") return script(VIEWER, url);
@@ -58,16 +69,7 @@ export default {
     if (access === "cookie" && request.method !== "GET") return new Response("Forbidden", { status: 403 });
     if (pathname === "/api/sites") return sites(request, env, url);
     if (request.method === "GET" && pathname === "/api/pages") return json(await pageList(env, url));
-    if (request.method === "GET" && pathname === "/") {
-      return new Response(await renderDashboard(env, url), {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-          "x-robots-tag": "noindex, nofollow",
-          "referrer-policy": "no-referrer",
-        },
-      });
-    }
+    if (request.method === "GET" && pathname === "/") return htmlPage(await renderDashboard(env, url, false));
     return new Response("Not found", { status: 404 });
   },
 };
@@ -78,6 +80,17 @@ function json(value, status = 200, headers = {}) {
   return new Response(JSON.stringify(value), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+  });
+}
+
+function htmlPage(html) {
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex, nofollow",
+      "referrer-policy": "no-referrer",
+    },
   });
 }
 
@@ -235,6 +248,81 @@ export async function validViewToken(env, host, token, now = Date.now()) {
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ match[2].charCodeAt(i);
   return diff === 0;
+}
+
+// ── SSO: the same pages under the app's host ─────────────────────────────
+//
+// On SSO_HOST the app's login cookie reaches this Worker. Nothing here is
+// public: every request is checked with the app, and only its administrators
+// get in. Only reading is offered on this host.
+
+const ADDON_PAGES = [
+  ["/", "Kusabist Insight"],
+  ["/addons/heatmap/", "ヒートマップ"],
+  ["/addons/weekly-report/", "週次レポート"],
+];
+
+/** Links between the app and the add-on pages, shown only on the app's host. */
+function addonNav(current) {
+  const links = ADDON_PAGES.map(([href, label]) =>
+    href === current ? `<strong>${label}</strong>` : `<a href="${href}">${label}</a>`,
+  ).join(" · ");
+  return `<nav class="lead" aria-label="Kusabist Insight">${links}</nav>`;
+}
+
+/** Asks the app who the cookie belongs to: "admin", "user", "anonymous" or "error". */
+export async function ssoRole(request, env) {
+  const cookie = request.headers.get("cookie");
+  if (!cookie) return "anonymous";
+  if (!env.INSIGHT) return "error";
+  try {
+    const response = await env.INSIGHT.fetch(
+      new Request(`https://${env.SSO_HOST}/api/private/session`, { headers: { cookie, accept: "application/json" } }),
+    );
+    if (response.status === 401 || response.status === 403) return "anonymous";
+    if (!response.ok) return "error";
+    const body = await response.json();
+    const user = body?.ok === true ? body.data?.user : null;
+    if (!user?.id) return "anonymous";
+    return user.systemRole === "admin" ? "admin" : "user";
+  } catch {
+    return "error";
+  }
+}
+
+function ssoMessage(status, title, text) {
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>${title} - Kusabist Insight</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.8 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:420px;padding:16px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 12px}</style></head>
+<body><main><h1>${title}</h1><p>${text}</p><p><a href="/">Kusabist Insight へ</a></p></main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
+  });
+}
+
+/** Runs `page(path)` for an administrator; everyone else gets sent away. */
+async function ssoRequest(request, env, url, page) {
+  const prefix = env.SSO_PREFIX;
+  const rest = prefix && url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : null;
+  if (rest === null || (rest && !rest.startsWith("/"))) return new Response("Not found", { status: 404 });
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+  const role = await ssoRole(request, env);
+  if (role === "anonymous") {
+    // The app shows its login page there; come back to this address afterwards.
+    return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
+  }
+  if (role === "user") {
+    return ssoMessage(403, "管理者だけが見られます", "このページは、Kusabist Insight の管理者のアカウントで開けます。");
+  }
+  if (role === "error") {
+    return ssoMessage(503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
+  }
+  if (rest === "") {
+    return new Response(null, { status: 302, headers: { location: `${prefix}/`, "cache-control": "no-store" } });
+  }
+  return page(rest);
 }
 
 // ── Collect ──────────────────────────────────────────────────────────────
@@ -436,7 +524,8 @@ const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const num = (n) => Number(n || 0).toLocaleString("ja-JP");
 
-async function renderDashboard(env, url) {
+async function renderDashboard(env, url, sso) {
+  const tagOrigin = env.PUBLIC_URL || url.origin;
   const data = await pageList(env, url);
   const sections = [];
   for (const host of data.sites) {
@@ -450,7 +539,7 @@ async function renderDashboard(env, url) {
       })
       .join("");
     sections.push(`<section><h2>${esc(host)}</h2>
-<p class="tag">タグ：<code>&lt;script src="${esc(url.origin)}/h.js" defer&gt;&lt;/script&gt;</code></p>
+<p class="tag">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>
 ${
   rows
     ? `<table><thead><tr><th>ページ</th><td>表示</td><td>クリック</td><td>スマホ<br>表示 / クリック</td><td>タブレット</td><td>パソコン</td></tr></thead><tbody>${rows}</tbody></table>`
@@ -474,7 +563,8 @@ thead td,thead th{color:var(--muted);font-size:12px;vertical-align:bottom}tr{bor
 a{color:var(--brand)}
 </style></head><body><main>
 <h1>ヒートマップ</h1>
-<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a> · 直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
+${sso ? addonNav("/addons/heatmap/") : '<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a></p>'}
+<p class="lead">直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
 <p class="lead">窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。</p>
 ${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : '<section><p class="empty">サイトが登録されていません。heatmap.sh add-site で登録します。</p></section>'}
 </main></body></html>`;

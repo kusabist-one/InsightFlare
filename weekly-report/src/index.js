@@ -6,8 +6,11 @@
  * code, and asks Workers AI only to put those numbers into words. A comment
  * that contains a number the data does not contain is thrown away.
  *
- * Bindings: AI (Workers AI), REPORTS (KV)
- * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL
+ * SSO: under SSO_HOST + SSO_PREFIX the report page opens for whoever is logged
+ * in to the app as an administrator (read only).
+ *
+ * Bindings: AI (Workers AI), REPORTS (KV), INSIGHT (the app, for the login check)
+ * Vars: INSIGHT_BASE_URL, TIME_ZONE_OFFSET_HOURS, AI_MODEL, SSO_HOST, SSO_PREFIX
  * Secrets: INSIGHT_API_KEY (analytics:read + site:read), VIEW_TOKEN,
  *   INSIGHT_API_KEY_<NAME> (optional; one more key per extra team),
  *   WEBHOOK_URL (optional; several URLs separated by commas or line breaks),
@@ -26,6 +29,13 @@ export default {
 
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (env.SSO_HOST && url.hostname === env.SSO_HOST) {
+      return ssoRequest(request, env, url, async (path) => {
+        if (path === "/") return htmlPage(renderPage(await latestReports(env), true));
+        if (path === "/api/reports") return json(await latestReports(env));
+        return new Response("Not found", { status: 404 });
+      });
+    }
     if (url.pathname === "/health") return json({ ok: true });
     if (!authorized(request, url, env)) {
       return new Response("Unauthorized", { status: 401 });
@@ -40,16 +50,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/reports") {
       return json(await latestReports(env));
     }
-    if (request.method === "GET" && url.pathname === "/") {
-      return new Response(renderPage(await latestReports(env)), {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-          "x-robots-tag": "noindex, nofollow",
-          "referrer-policy": "no-referrer",
-        },
-      });
-    }
+    if (request.method === "GET" && url.pathname === "/") return htmlPage(renderPage(await latestReports(env), false));
     return new Response("Not found", { status: 404 });
   },
 };
@@ -64,6 +65,17 @@ function authorized(request, url, env) {
   return given.length === expected.length && given === expected;
 }
 
+function htmlPage(html) {
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex, nofollow",
+      "referrer-policy": "no-referrer",
+    },
+  });
+}
+
 function json(value, status = 200) {
   return new Response(JSON.stringify(value, null, 2), {
     status,
@@ -72,6 +84,81 @@ function json(value, status = 200) {
       "cache-control": "no-store",
     },
   });
+}
+
+// ── SSO: the same pages under the app's host ─────────────────────────────
+//
+// On SSO_HOST the app's login cookie reaches this Worker. Nothing here is
+// public: every request is checked with the app, and only its administrators
+// get in. Only reading is offered on this host.
+
+const ADDON_PAGES = [
+  ["/", "Kusabist Insight"],
+  ["/addons/heatmap/", "ヒートマップ"],
+  ["/addons/weekly-report/", "週次レポート"],
+];
+
+/** Links between the app and the add-on pages, shown only on the app's host. */
+function addonNav(current) {
+  const links = ADDON_PAGES.map(([href, label]) =>
+    href === current ? `<strong>${label}</strong>` : `<a href="${href}">${label}</a>`,
+  ).join(" · ");
+  return `<nav class="lead" aria-label="Kusabist Insight">${links}</nav>`;
+}
+
+/** Asks the app who the cookie belongs to: "admin", "user", "anonymous" or "error". */
+export async function ssoRole(request, env) {
+  const cookie = request.headers.get("cookie");
+  if (!cookie) return "anonymous";
+  if (!env.INSIGHT) return "error";
+  try {
+    const response = await env.INSIGHT.fetch(
+      new Request(`https://${env.SSO_HOST}/api/private/session`, { headers: { cookie, accept: "application/json" } }),
+    );
+    if (response.status === 401 || response.status === 403) return "anonymous";
+    if (!response.ok) return "error";
+    const body = await response.json();
+    const user = body?.ok === true ? body.data?.user : null;
+    if (!user?.id) return "anonymous";
+    return user.systemRole === "admin" ? "admin" : "user";
+  } catch {
+    return "error";
+  }
+}
+
+function ssoMessage(status, title, text) {
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>${title} - Kusabist Insight</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.8 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:420px;padding:16px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 12px}</style></head>
+<body><main><h1>${title}</h1><p>${text}</p><p><a href="/">Kusabist Insight へ</a></p></main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
+  });
+}
+
+/** Runs `page(path)` for an administrator; everyone else gets sent away. */
+async function ssoRequest(request, env, url, page) {
+  const prefix = env.SSO_PREFIX;
+  const rest = prefix && url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : null;
+  if (rest === null || (rest && !rest.startsWith("/"))) return new Response("Not found", { status: 404 });
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+  const role = await ssoRole(request, env);
+  if (role === "anonymous") {
+    // The app shows its login page there; come back to this address afterwards.
+    return new Response(null, { status: 302, headers: { location: `https://${env.SSO_HOST}/`, "cache-control": "no-store" } });
+  }
+  if (role === "user") {
+    return ssoMessage(403, "管理者だけが見られます", "このページは、Kusabist Insight の管理者のアカウントで開けます。");
+  }
+  if (role === "error") {
+    return ssoMessage(503, "ログインを確かめられませんでした", "Kusabist Insight に問い合わせられませんでした。少し待って、開き直してください。");
+  }
+  if (rest === "") {
+    return new Response(null, { status: 302, headers: { location: `${prefix}/`, "cache-control": "no-store" } });
+  }
+  return page(rest);
 }
 
 // ── Periods ──────────────────────────────────────────────────────────────
@@ -544,7 +631,7 @@ function renderReport(report) {
 </section>`;
 }
 
-function renderPage(reports) {
+function renderPage(reports, sso) {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>週次レポート - Kusabist Insight</title>
 <style>
@@ -565,7 +652,7 @@ section{border-top:1px solid var(--line);padding:28px 0}
 table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;font-weight:400;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:10px}tr{border-bottom:1px solid var(--line)}th,td{padding-top:5px;padding-bottom:5px}
 </style></head><body><main>
-<h1>週次レポート</h1><p class="lead">Kusabist Insight · 月曜の朝に、前の週（月〜日）をまとめます。</p>
+<h1>週次レポート</h1>${sso ? addonNav("/addons/weekly-report/") : ""}<p class="lead">${sso ? "" : "Kusabist Insight · "}月曜の朝に、前の週（月〜日）をまとめます。</p>
 ${reports.length ? reports.map(renderReport).join("") : '<section><p class="empty">まだレポートがありません。</p></section>'}
 </main></body></html>`;
 }
