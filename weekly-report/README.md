@@ -36,6 +36,14 @@ Kusabist Insight（<https://insight.kusabist.one>）に管理者のアカウン�
 - この URL でできるのは、見ることだけです。
 - ページの上に、本体と、ほかのアドオンのページへのリンクが出ます。
 
+サイトを指定して開くこともできます。本体でそのサイトを開いたときの URL の、`<言語>/app` を `addons/weekly-report` に読み替えます。
+
+| 本体 | このページ |
+| --- | --- |
+| `insight.kusabist.one/ja/app/<チーム>/<サイト>` | `insight.kusabist.one/addons/weekly-report/<チーム>/<サイト>` |
+
+そのサイトの分だけが出て、ページの上のリンクも、同じサイトのまま、ほかのアドオンへ移ります。一覧のページの「このサイトだけを開く」からも開けます。見られないサイトと、ないサイトは、どちらも「サイトが見つかりません」になります。`<サイト>` の部分は、本体と同じ決め方（サイトのドメインから作る）なので、本体でドメインを変えると、URL も変わります。
+
 `report.sh open` は、`workers.dev` の住所を、合言葉つきで開きます。本体にログインできないときに使います。
 
 `insight.kusabist.one/addons/weekly-report*` は、この Worker に届きます（`wrangler.toml` の `routes`）。届いた Cookie を、本体の `/api/private/session` と `/api/private/admin/sites` に渡して（サービスバインディング `INSIGHT`）、だれなのかと、どのサイトを見られるのかを本体に答えさせます。レポートは本体のサイトの ID で保存しているので、その答えでそのまま絞ります。本体のコードは変えていません。

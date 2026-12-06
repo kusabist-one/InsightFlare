@@ -105,6 +105,8 @@ D1 のマイグレーションは、古い版をデプロイし直しても元�
 | ヒートマップ | <https://insight.kusabist.one/addons/heatmap/> |
 | 週次レポート | <https://insight.kusabist.one/addons/weekly-report/> |
 
+うしろに `<チーム>/<サイト>` を付けると、そのサイトの分だけが開きます。本体の URL（`/ja/app/<チーム>/<サイト>`）の `ja/app` を、`addons/<名前>` に読み替えた形です。
+
 `insight.kusabist.one/addons/<名前>*` は、それぞれのアドオンの Worker に届きます。本体の画面には、これらへのリンクはありません（本体のコードを変えないためです）。ブックマークしておきます。新しいアドオンにページを足すときは、同じ形の `routes`、`INSIGHT` のバインディング、`SSO_HOST`、`SSO_PREFIX` を `wrangler.toml` に入れ、`src/index.js` の `ADDON_PAGES` に行を足します（各アドオンに同じ一覧があります）。
 
 ## アドオンをデプロイする

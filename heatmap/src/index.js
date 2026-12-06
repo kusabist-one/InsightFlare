@@ -42,7 +42,9 @@ export default {
       return ssoRequest(request, env, url, async (path, access) => {
         if (path === "/") return htmlPage(await renderDashboard(env, url, access));
         if (path === "/api/pages") return json(await pageList(env, url, access));
-        return new Response("Not found", { status: 404 });
+        const site = scopedSite(path, access);
+        if (site) return htmlPage(await renderDashboard(env, url, access, site));
+        return site === null ? siteNotFound() : new Response("Not found", { status: 404 });
       });
     }
     if (pathname === "/health") return json({ ok: true });
@@ -258,17 +260,46 @@ export async function validViewToken(env, host, token, now = Date.now()) {
 // reading is offered on this host.
 
 const ADDON_PAGES = [
-  ["/", "Kusabist Insight"],
   ["/addons/heatmap/", "ヒートマップ"],
   ["/addons/weekly-report/", "週次レポート"],
 ];
 
-/** Links between the app and the add-on pages, shown only on the app's host. */
-function addonNav(current) {
-  const links = ADDON_PAGES.map(([href, label]) =>
-    href === current ? `<strong>${label}</strong>` : `<a href="${href}">${label}</a>`,
-  ).join(" · ");
-  return `<nav class="lead" aria-label="Kusabist Insight">${links}</nav>`;
+/** The same site in an add-on: the app's /<locale>/app/<team>/<site> with "app" swapped for the add-on. */
+function sitePath(base, site) {
+  return `${base}${encodeURIComponent(site.teamSlug)}/${encodeURIComponent(site.slug)}`;
+}
+
+/**
+ * Links between the app and the add-on pages, shown only on the app's host.
+ * With a site, the links stay on that site.
+ */
+function addonNav(current, site = null) {
+  const links = ADDON_PAGES.map(([base, label]) =>
+    base === current ? `<strong>${label}</strong>` : `<a href="${site ? sitePath(base, site) : base}">${label}</a>`,
+  );
+  links.unshift('<a href="/">Kusabist Insight</a>');
+  if (site) links.push(`<a href="${current}">すべてのサイト</a>`);
+  return `<nav class="lead" aria-label="Kusabist Insight">${links.join(" · ")}</nav>`;
+}
+
+/** The app's own rule for a site's name in its URLs (src/lib/dashboard/server.ts, getSiteSlug). */
+export function siteSlugOf(site) {
+  const slug = String(site.domain || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug || String(site.id).slice(0, 8);
+}
+
+/**
+ * "/<team>/<site>" → that site, if this person may see it. undefined: the path
+ * is not a site path. null: no such site among the ones they may see.
+ */
+export function scopedSite(path, access) {
+  const match = /^\/([A-Za-z0-9_-]{1,120})\/([A-Za-z0-9_-]{1,255})\/?$/.exec(path);
+  if (!match) return undefined;
+  return access.sites.find((site) => site.teamSlug === match[1] && site.slug === match[2]) || null;
+}
+
+function siteNotFound() {
+  return ssoMessage(404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
 }
 
 const MAX_TEAMS = 20;
@@ -301,10 +332,10 @@ export async function ssoAccess(request, env) {
         if (sites.status === 401 || sites.status === 403) return [];
         if (!sites.ok) throw new Error("sites");
         const data = (await sites.json())?.data;
-        return Array.isArray(data) ? data : [];
+        return (Array.isArray(data) ? data : []).map((site) => ({ ...site, teamSlug: String(team.slug || "") }));
       }),
     );
-    const sites = lists.flat().filter((site) => typeof site?.id === "string").map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || "") }));
+    const sites = lists.flat().filter((site) => typeof site?.id === "string").map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || ""), teamSlug: site.teamSlug, slug: siteSlugOf(site) }));
     return { role, sites };
   } catch {
     return none("error");
@@ -506,7 +537,7 @@ async function sites(request, env, url) {
  * access = null: everything (passphrase login, CLI). Otherwise what the app
  * allows: administrators everything, others the hosts linked to their sites.
  */
-async function pageList(env, url, access) {
+async function pageList(env, url, access, onlySiteId = null) {
   const days = Math.max(1, Math.min(180, Number(url.searchParams.get("days")) || 30));
   const since = dayOf(new Date(), env, -(days - 1));
   const [siteRows, viewRows, clickRows] = await env.DB.batch([
@@ -534,7 +565,9 @@ async function pageList(env, url, access) {
   }
   const everything = !access || access.role === "admin";
   const allowedIds = new Set(access ? access.sites.map((site) => site.id) : []);
-  const visible = siteRows.results.filter((row) => everything || (row.site_id && allowedIds.has(row.site_id)));
+  const visible = siteRows.results.filter(
+    (row) => (everything || (row.site_id && allowedIds.has(row.site_id))) && (!onlySiteId || row.site_id === onlySiteId),
+  );
   const hosts = new Set(visible.map((row) => row.host));
   return {
     days,
@@ -561,12 +594,13 @@ const num = (n) => Number(n || 0).toLocaleString("ja-JP");
 
 const bareHost = (value) => String(value || "").toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/^www\./, "");
 
-async function renderDashboard(env, url, access) {
+async function renderDashboard(env, url, access, site = null) {
   const sso = Boolean(access);
   // Only someone who sees everything is shown how the sites are set up.
   const manages = !access || access.role === "admin";
   const tagOrigin = env.PUBLIC_URL || url.origin;
-  const data = await pageList(env, url, access);
+  const data = await pageList(env, url, access, site?.id);
+  const siteOf = (host) => (access?.sites || []).find((candidate) => candidate.id === data.links[host]);
   const linkNote = (host) => {
     if (!manages) return "";
     if (data.links[host]) return '<p class="tag">Kusabist Insight のサイトとひも付け済みです。そのサイトを見られる人が、このヒートマップも見られます。</p>';
@@ -585,7 +619,8 @@ async function renderDashboard(env, url, access) {
 <td>${num(p.views)}</td><td>${num(p.clicks)}</td><td>${device("mobile")}</td><td>${device("tablet")}</td><td>${device("desktop")}</td></tr>`;
       })
       .join("");
-    sections.push(`<section><h2>${esc(host)}</h2>
+    const scoped = !site && siteOf(host);
+    sections.push(`<section><h2>${esc(host)}${scoped ? ` <small><a href="${sitePath("/addons/heatmap/", scoped)}">${esc(scoped.name)} だけを開く</a></small>` : ""}</h2>
 ${linkNote(host)}${manages ? `<p class="tag">タグ：<code>&lt;script src="${esc(tagOrigin)}/h.js" defer&gt;&lt;/script&gt;</code></p>` : ""}
 ${
   rows
@@ -600,7 +635,7 @@ ${
 @media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#262626;--brand:#70bffe}}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
 main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
-h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}
+h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}h2 small{font-weight:400;font-size:13px;margin-left:8px}
 section{border-top:1px solid var(--line);padding:24px 0}
 .lead,.tag,.empty{color:var(--muted);font-size:13px;margin:4px 0}
 code{font-size:12px;background:color-mix(in srgb,var(--fg) 7%,transparent);padding:2px 6px;border-radius:4px;word-break:break-all}
@@ -609,10 +644,16 @@ th{text-align:left;font-weight:400}td{text-align:right;font-variant-numeric:tabu
 thead td,thead th{color:var(--muted);font-size:12px;vertical-align:bottom}tr{border-bottom:1px solid var(--line)}th,td{padding-top:6px;padding-bottom:6px}
 a{color:var(--brand)}
 </style></head><body><main>
-<h1>ヒートマップ</h1>
-${sso ? addonNav("/addons/heatmap/") : '<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a></p>'}
+<h1>ヒートマップ${site ? `：${esc(site.name)}` : ""}</h1>
+${sso ? addonNav("/addons/heatmap/", site) : '<p class="lead">Kusabist Insight · <a href="/logout">ログアウト</a></p>'}
 <p class="lead">直近 ${data.days} 日。ページ名を押すと、そのページの上にヒートマップを重ねて開きます。リンクは 12 時間で切れます。</p>
 <p class="lead">窓の幅を変えると、その幅（スマホ / タブレット / パソコン）の記録に切り替わります。</p>
-${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : `<section><p class="empty">${manages ? "サイトが登録されていません。heatmap.sh add-site で登録します。" : "このアカウントで見られるヒートマップは、まだありません。"}</p></section>`}
+${sections.length ? sections.map((s) => `<div class="scroll">${s}</div>`).join("") : `<section><p class="empty">${
+        site
+          ? `このサイトのヒートマップは、まだありません。${manages ? `ホストを登録して、ひも付けます：<code>heatmap.sh add-site &lt;ホスト名&gt; ${esc(site.id)}</code>` : ""}`
+          : manages
+            ? "サイトが登録されていません。heatmap.sh add-site で登録します。"
+            : "このアカウントで見られるヒートマップは、まだありません。"
+      }</p></section>`}
 </main></body></html>`;
 }

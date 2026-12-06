@@ -34,9 +34,11 @@ export default {
         // Reports are stored under the app's site ids, so the app's answer filters them directly.
         const allowed = new Set(access.sites.map((site) => site.id));
         const reports = (await latestReports(env)).filter((report) => access.role === "admin" || allowed.has(report.siteId));
-        if (path === "/") return htmlPage(renderPage(reports, true));
+        if (path === "/") return htmlPage(renderPage(reports, true, access.sites));
         if (path === "/api/reports") return json(reports);
-        return new Response("Not found", { status: 404 });
+        const site = scopedSite(path, access);
+        if (site) return htmlPage(renderPage(reports.filter((report) => report.siteId === site.id), true, access.sites, site));
+        return site === null ? siteNotFound() : new Response("Not found", { status: 404 });
       });
     }
     if (url.pathname === "/health") return json({ ok: true });
@@ -97,17 +99,46 @@ function json(value, status = 200) {
 // reading is offered on this host.
 
 const ADDON_PAGES = [
-  ["/", "Kusabist Insight"],
   ["/addons/heatmap/", "ヒートマップ"],
   ["/addons/weekly-report/", "週次レポート"],
 ];
 
-/** Links between the app and the add-on pages, shown only on the app's host. */
-function addonNav(current) {
-  const links = ADDON_PAGES.map(([href, label]) =>
-    href === current ? `<strong>${label}</strong>` : `<a href="${href}">${label}</a>`,
-  ).join(" · ");
-  return `<nav class="lead" aria-label="Kusabist Insight">${links}</nav>`;
+/** The same site in an add-on: the app's /<locale>/app/<team>/<site> with "app" swapped for the add-on. */
+function sitePath(base, site) {
+  return `${base}${encodeURIComponent(site.teamSlug)}/${encodeURIComponent(site.slug)}`;
+}
+
+/**
+ * Links between the app and the add-on pages, shown only on the app's host.
+ * With a site, the links stay on that site.
+ */
+function addonNav(current, site = null) {
+  const links = ADDON_PAGES.map(([base, label]) =>
+    base === current ? `<strong>${label}</strong>` : `<a href="${site ? sitePath(base, site) : base}">${label}</a>`,
+  );
+  links.unshift('<a href="/">Kusabist Insight</a>');
+  if (site) links.push(`<a href="${current}">すべてのサイト</a>`);
+  return `<nav class="lead" aria-label="Kusabist Insight">${links.join(" · ")}</nav>`;
+}
+
+/** The app's own rule for a site's name in its URLs (src/lib/dashboard/server.ts, getSiteSlug). */
+export function siteSlugOf(site) {
+  const slug = String(site.domain || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug || String(site.id).slice(0, 8);
+}
+
+/**
+ * "/<team>/<site>" → that site, if this person may see it. undefined: the path
+ * is not a site path. null: no such site among the ones they may see.
+ */
+export function scopedSite(path, access) {
+  const match = /^\/([A-Za-z0-9_-]{1,120})\/([A-Za-z0-9_-]{1,255})\/?$/.exec(path);
+  if (!match) return undefined;
+  return access.sites.find((site) => site.teamSlug === match[1] && site.slug === match[2]) || null;
+}
+
+function siteNotFound() {
+  return ssoMessage(404, "サイトが見つかりません", "URL のチーム名とサイト名を確かめてください。このアカウントで見られないサイトも、ここに出ます。");
 }
 
 const MAX_TEAMS = 20;
@@ -140,10 +171,10 @@ export async function ssoAccess(request, env) {
         if (sites.status === 401 || sites.status === 403) return [];
         if (!sites.ok) throw new Error("sites");
         const data = (await sites.json())?.data;
-        return Array.isArray(data) ? data : [];
+        return (Array.isArray(data) ? data : []).map((site) => ({ ...site, teamSlug: String(team.slug || "") }));
       }),
     );
-    const sites = lists.flat().filter((site) => typeof site?.id === "string").map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || "") }));
+    const sites = lists.flat().filter((site) => typeof site?.id === "string").map((site) => ({ id: site.id, name: String(site.name || ""), domain: String(site.domain || ""), teamSlug: site.teamSlug, slug: siteSlugOf(site) }));
     return { role, sites };
   } catch {
     return none("error");
@@ -624,7 +655,7 @@ function rows(items, unit) {
     .join("")}</tbody></table>`;
 }
 
-function renderReport(report) {
+function renderReport(report, scopedLink = "") {
   const f = report.facts;
   const t = f.totals;
   const stat = (label, p, unit = "") =>
@@ -640,7 +671,7 @@ function renderReport(report) {
         .join("")}</ul><p class="ai">この所見は AI（${esc(report.model)}）が書きました。数字は集計した値です。</p>`
     : `<p class="empty">${esc(report.commentNote || "所見はありません。")}</p>`;
   return `<section>
-<h2>${esc(f.site.name)} <small>${esc(f.site.domain)}</small></h2>
+<h2>${esc(f.site.name)} <small>${esc(f.site.domain)}</small>${scopedLink}</h2>
 <p class="period">${esc(f.period)}（前の週：${esc(f.comparedWith)}）</p>
 <div class="stats">${stat("訪問者", t.visitors)}${stat("セッション", t.sessions)}${stat("ページビュー", t.views)}${stat("直帰率", t.bounceRatePercent, "%")}${stat("平均滞在", t.avgDurationSeconds, "秒")}</div>
 <h3>所見</h3>${commentHtml}
@@ -653,7 +684,12 @@ function renderReport(report) {
 </section>`;
 }
 
-function renderPage(reports, sso) {
+function renderPage(reports, sso, sites = [], site = null) {
+  // In the list, each report links to its site's own page.
+  const scopedLink = (report) => {
+    const known = !site && sites.find((candidate) => candidate.id === report.siteId);
+    return known ? ` <small><a href="${sitePath("/addons/weekly-report/", known)}">このサイトだけを開く</a></small>` : "";
+  };
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>週次レポート - Kusabist Insight</title>
 <style>
@@ -661,7 +697,7 @@ function renderPage(reports, sso) {
 @media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1a1;--line:#262626;--brand:#70bffe;--up:#3ad198;--down:#fe8b83}}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
 main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
-h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}h2 small{color:var(--muted);font-weight:400;font-size:13px}
+h1{font-size:22px;margin:0 0 4px;color:var(--brand)}h2{font-size:18px;margin:0}a{color:var(--brand)}h2 small{color:var(--muted);margin-left:6px;font-weight:400;font-size:13px}
 h3{font-size:13px;color:var(--muted);font-weight:500;margin:20px 0 6px}
 section{border-top:1px solid var(--line);padding:28px 0}
 .period,.ai,.empty,.lead{color:var(--muted);font-size:13px;margin:2px 0}
@@ -674,7 +710,7 @@ section{border-top:1px solid var(--line);padding:28px 0}
 table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;font-weight:400;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:10px}tr{border-bottom:1px solid var(--line)}th,td{padding-top:5px;padding-bottom:5px}
 </style></head><body><main>
-<h1>週次レポート</h1>${sso ? addonNav("/addons/weekly-report/") : ""}<p class="lead">${sso ? "" : "Kusabist Insight · "}月曜の朝に、前の週（月〜日）をまとめます。</p>
-${reports.length ? reports.map(renderReport).join("") : '<section><p class="empty">まだレポートがありません。</p></section>'}
+<h1>週次レポート${site ? `：${esc(site.name)}` : ""}</h1>${sso ? addonNav("/addons/weekly-report/", site) : ""}<p class="lead">${sso ? "" : "Kusabist Insight · "}月曜の朝に、前の週（月〜日）をまとめます。</p>
+${reports.length ? reports.map((report) => renderReport(report, scopedLink(report))).join("") : '<section><p class="empty">まだレポートがありません。</p></section>'}
 </main></body></html>`;
 }
